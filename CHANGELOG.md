@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JSON logging to stdout: one audit record per run (code SHA-256, never raw code
   unless `LOG_RAW_CODE=true`) and diagnostic logs (ADR 0008).
 
+### Security
+- Sandbox image applies Debian security updates at build time (fixes 7 HIGH CVEs
+  in OpenSSL and zstd reported by trivy).
+
 ### Fixed
 - Fork-bomb test passed without exercising the pids limit (parent exited at once);
   it now keeps the parent alive and asserts the limit was hit.
