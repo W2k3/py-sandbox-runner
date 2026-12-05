@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   badge, session enforcement log; output rendered as text only, strict CSP.
 - JSON logging to stdout: one audit record per run (code SHA-256, never raw code
   unless `LOG_RAW_CODE=true`) and diagnostic logs (ADR 0008).
+- k6 load tests (cold start, ramp, hostile mix) and `loadtest/run_bench.sh`;
+  measured results and the `MAX_CONCURRENCY=4` choice in ADR 0009.
 
 ### Security
 - Sandbox image applies Debian security updates at build time (fixes 7 HIGH CVEs
