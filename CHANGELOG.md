@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   adversarial suite on a real Linux kernel, pip-audit + trivy security scan.
 - Web playground at `/`: eight attack presets, result panel with termination
   badge, session enforcement log; output rendered as text only, strict CSP.
+- JSON logging to stdout: one audit record per run (code SHA-256, never raw code
+  unless `LOG_RAW_CODE=true`) and diagnostic logs (ADR 0008).
 
 ### Fixed
 - Fork-bomb test passed without exercising the pids limit (parent exited at once);
