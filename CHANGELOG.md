@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Honest clients refused under attack: 66% → 0% (ADR 0011).
 - `client_id` in audit and rejection logs; API key field in the playground.
 - k6 `fair` scenario (one attacker key vs five honest keys).
+- Prometheus `GET /metrics`: runs by reason, run duration and memory histograms,
+  rejections, auth failures, slot gauges; per-app registry, no client labels (ADR 0012).
 
 ## [0.1.0] - 2026-12-05
 

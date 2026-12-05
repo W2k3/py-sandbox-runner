@@ -29,6 +29,7 @@ from sandbox_runner.access import ClientLimiter
 from sandbox_runner.config import Settings
 from sandbox_runner.executor import Executor, SandboxUnavailableError
 from sandbox_runner.logging_config import configure_logging
+from sandbox_runner.metrics import CONTENT_TYPE, Metrics
 from sandbox_runner.models import ExecuteRequest, ExecuteResult, TerminationReason
 
 logger = logging.getLogger(__name__)
@@ -87,6 +88,7 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
     )
     app.add_exception_handler(RequestValidationError, _validation_error_without_input)
     slots = asyncio.Semaphore(settings.max_concurrency)
+    metrics = Metrics(settings.max_concurrency)
     limiter = ClientLimiter(
         concurrency=settings.per_client_concurrency,
         per_minute=settings.rate_limit_per_minute,
@@ -102,6 +104,7 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
             settings.api_keys.client_for(presented.strip()) if scheme.lower() == "bearer" else None
         )
         if client is None:
+            metrics.auth_failures.inc()
             raise HTTPException(
                 status_code=401,
                 detail="missing or invalid API key",
@@ -130,19 +133,24 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
         """
         rejection = limiter.try_acquire(client_id)
         if rejection is not None:
+            metrics.rejections.labels(rejection.reason).inc()
             _reject(client_id, http_request, rejection.reason, rejection.retry_after_s)
         try:
             try:
                 await asyncio.wait_for(slots.acquire(), timeout=settings.queue_timeout_s)
             except TimeoutError:
+                metrics.rejections.labels("sandbox capacity exhausted").inc()
                 _reject(client_id, http_request, "sandbox capacity exhausted", _RETRY_AFTER_S)
+            metrics.slots_in_use.inc()
             try:
                 # The Docker SDK blocks: run it in a worker thread, not the event loop.
                 result = await anyio.to_thread.run_sync(executor.execute, request)
             finally:
                 slots.release()
+                metrics.slots_in_use.dec()
         finally:
             limiter.release(client_id)
+        metrics.observe_run(request.language, result)
         _audit(request, result, client_id, _client_ip(http_request), settings.log_raw_code)
         if result.termination_reason is TerminationReason.ERROR:
             return JSONResponse(status_code=503, content=result.model_dump(mode="json"))
@@ -163,6 +171,11 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
     async def playground() -> FileResponse:
         """Serve the browser playground."""
         return FileResponse(_STATIC_DIR / "index.html")
+
+    @app.get("/metrics", include_in_schema=False)
+    async def prometheus_metrics() -> Response:
+        """Prometheus scrape endpoint (no client identities, no secrets)."""
+        return Response(content=metrics.render(), media_type=CONTENT_TYPE)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

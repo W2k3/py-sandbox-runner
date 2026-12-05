@@ -85,7 +85,7 @@ Content-Type: application/json
 | 503 | `termination_reason = error`: Docker or the image is unavailable |
 
 Other endpoints: `GET /healthz` (liveness), `GET /readyz` (Docker reachable and image
-present), `GET /` (playground), `GET /docs` (OpenAPI).
+present), `GET /metrics` (Prometheus; [ADR 0012](docs/decisions/0012-prometheus-metrics.md)), `GET /` (playground), `GET /docs` (OpenAPI).
 
 Configuration (environment variables): `SANDBOX_IMAGE`, `SECCOMP_PROFILE`,
 `MAX_CONCURRENCY` (default 4), `QUEUE_TIMEOUT_S` (0.5), `MAX_REQUEST_BYTES` (128 KiB),
@@ -255,7 +255,8 @@ uv run pytest -m docker          # adversarial suite against real Docker
 - [x] M9 k6 benchmarks with measured numbers
 - [x] M10 Release v0.1.0
 - [x] v2: API-key authentication and per-client rate limiting / fair share
-- [ ] v2: Prometheus `/metrics`; streaming output (SSE)
+- [x] v2: Prometheus `/metrics`
+- [ ] v2: streaming output (SSE)
 - [ ] v2: pre-warmed container pool; gVisor / Firecracker isolation
 
 ## License

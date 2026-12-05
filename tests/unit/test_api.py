@@ -424,3 +424,68 @@ def test_without_keys_clients_are_identified_by_ip(
         client.post("/v1/execute", json=HELLO)
     (record,) = audit_records(caplog)
     assert record["client_id"] == "ip:testclient"
+
+
+# ------------------------------------------------------------- v2: metrics
+
+
+def metric(client: TestClient, line_prefix: str) -> float | None:
+    for line in client.get("/metrics").text.splitlines():
+        if line.startswith(line_prefix + " "):
+            return float(line.rsplit(" ", 1)[1])
+    return None
+
+
+def test_metrics_endpoint_is_prometheus_text(client: TestClient) -> None:
+    response = client.get("/metrics")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert "# TYPE sandbox_runs_total counter" in response.text
+
+
+def test_runs_counted_by_language_and_reason(client: TestClient, executor: mock.MagicMock) -> None:
+    client.post("/v1/execute", json=HELLO)
+    executor.execute.return_value = make_result(TerminationReason.TIMEOUT)
+    client.post("/v1/execute", json=HELLO)
+    runs = 'sandbox_runs_total{language="python",termination_reason='
+    assert metric(client, runs + '"completed"}') == 1.0
+    assert metric(client, runs + '"timeout"}') == 1.0
+
+
+def test_run_duration_and_memory_histograms_observed(client: TestClient) -> None:
+    client.post("/v1/execute", json=HELLO)
+    assert metric(client, 'sandbox_run_duration_seconds_count{language="python"}') == 1.0
+    assert metric(client, 'sandbox_run_duration_seconds_sum{language="python"}') == 0.412
+    assert metric(client, "sandbox_memory_peak_bytes_count") == 1.0
+
+
+def test_rejections_counted_by_reason(executor: mock.MagicMock) -> None:
+    settings = Settings(rate_limit_per_minute=1, rate_limit_burst=1)
+    with TestClient(create_app(settings, executor)) as c:
+        c.post("/v1/execute", json=HELLO)
+        c.post("/v1/execute", json=HELLO)
+        assert metric(c, 'sandbox_rejections_total{reason="client rate limit exceeded"}') == 1.0
+
+
+def test_auth_failures_counted(auth_client: TestClient) -> None:
+    auth_client.post("/v1/execute", json=HELLO)
+    assert metric(auth_client, "sandbox_auth_failures_total") == 1.0
+
+
+def test_slot_gauges(client: TestClient, settings: Settings) -> None:
+    assert metric(client, "sandbox_slots_capacity") == settings.max_concurrency
+    assert metric(client, "sandbox_slots_in_use") == 0.0
+
+
+def test_metrics_have_no_client_identity_labels(auth_client: TestClient) -> None:
+    auth_client.post("/v1/execute", json=HELLO, headers=bearer(KEY_ALICE))
+    text = auth_client.get("/metrics").text
+    assert "alice" not in text and "client" not in text.lower().replace("prometheus_client", "")
+
+
+def test_each_app_has_its_own_registry(executor: mock.MagicMock) -> None:
+    with TestClient(create_app(Settings(), executor)) as one:
+        one.post("/v1/execute", json=HELLO)
+    with TestClient(create_app(Settings(), executor)) as two:
+        runs = 'sandbox_runs_total{language="python",termination_reason="completed"}'
+        assert metric(two, runs) is None
