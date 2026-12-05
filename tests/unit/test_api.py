@@ -1,0 +1,197 @@
+"""HTTP layer with a mocked executor: status codes, validation, concurrency cap."""
+
+import threading
+from collections.abc import Iterator
+from unittest import mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from sandbox_runner.api import create_app
+from sandbox_runner.config import Settings
+from sandbox_runner.executor import Executor, SandboxUnavailableError
+from sandbox_runner.models import ExecuteRequest, ExecuteResult, TerminationReason
+
+HELLO = {"language": "python", "code": "print(sum(range(10)))"}
+
+
+def make_result(reason: TerminationReason = TerminationReason.COMPLETED) -> ExecuteResult:
+    return ExecuteResult(
+        run_id="r1",
+        stdout="45\n",
+        stderr="",
+        exit_code=0 if reason is TerminationReason.COMPLETED else None,
+        duration_ms=412,
+        memory_peak_bytes=9_437_184,
+        termination_reason=reason,
+    )
+
+
+@pytest.fixture
+def executor() -> mock.MagicMock:
+    ex = mock.MagicMock(spec_set=Executor)
+    ex.execute.return_value = make_result()
+    ex.remove_leftovers.return_value = 0
+    return ex
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return Settings(max_concurrency=1, queue_timeout_s=0.05, max_request_bytes=1024)
+
+
+@pytest.fixture
+def client(settings: Settings, executor: mock.MagicMock) -> Iterator[TestClient]:
+    with TestClient(create_app(settings, executor)) as c:
+        yield c
+
+
+# ------------------------------------------------------------- /v1/execute
+
+
+def test_execute_returns_result_json(client: TestClient, executor: mock.MagicMock) -> None:
+    response = client.post("/v1/execute", json=HELLO)
+    assert response.status_code == 200
+    assert response.json() == make_result().model_dump(mode="json")
+    executor.execute.assert_called_once_with(ExecuteRequest.model_validate(HELLO))
+
+
+@pytest.mark.parametrize("reason", [TerminationReason.TIMEOUT, TerminationReason.OOM_KILLED])
+def test_contained_attack_is_still_200(
+    client: TestClient, executor: mock.MagicMock, reason: TerminationReason
+) -> None:
+    executor.execute.return_value = make_result(reason)
+    response = client.post("/v1/execute", json=HELLO)
+    assert response.status_code == 200
+    assert response.json()["termination_reason"] == reason.value
+
+
+def test_infrastructure_error_is_503(client: TestClient, executor: mock.MagicMock) -> None:
+    executor.execute.return_value = make_result(TerminationReason.ERROR)
+    response = client.post("/v1/execute", json=HELLO)
+    assert response.status_code == 503
+    assert response.json()["run_id"] == "r1"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"language": "ruby", "code": "puts 1"},
+        {"language": "python", "code": ""},
+        {"language": "python"},
+        {"language": "python", "code": "x", "stdin": "y"},
+        {"language": "python", "code": "print(1)\u0000"},
+    ],
+)
+def test_invalid_input_is_422(client: TestClient, executor: mock.MagicMock, body: object) -> None:
+    assert client.post("/v1/execute", json=body).status_code == 422
+    executor.execute.assert_not_called()
+
+
+def test_lone_surrogate_is_rejected_as_invalid_utf8(client: TestClient) -> None:
+    raw = b'{"language": "python", "code": "\\ud800"}'
+    response = client.post("/v1/execute", content=raw, headers={"content-type": "application/json"})
+    assert response.status_code == 422
+
+
+def test_oversized_payload_rejected(client: TestClient, executor: mock.MagicMock) -> None:
+    response = client.post("/v1/execute", json={"language": "python", "code": "x" * 2000})
+    assert response.status_code == 413
+    executor.execute.assert_not_called()
+
+
+def test_oversized_chunked_payload_without_length_is_rejected(client: TestClient) -> None:
+    def body() -> Iterator[bytes]:
+        yield b'{"language": "python", "code": "'
+        yield b"x" * 2000
+        yield b'"}'
+
+    response = client.post(
+        "/v1/execute", content=body(), headers={"content-type": "application/json"}
+    )
+    assert response.status_code == 413
+
+
+def test_returns_429_when_capacity_exhausted(client: TestClient, executor: mock.MagicMock) -> None:
+    entered, release = threading.Event(), threading.Event()
+
+    def slow(request: ExecuteRequest) -> ExecuteResult:
+        entered.set()
+        release.wait(5)
+        return make_result()
+
+    executor.execute.side_effect = slow
+    first: dict[str, int] = {}
+    worker = threading.Thread(
+        target=lambda: first.update(code=client.post("/v1/execute", json=HELLO).status_code)
+    )
+    worker.start()
+    assert entered.wait(5)
+
+    busy = client.post("/v1/execute", json=HELLO)
+    assert busy.status_code == 429
+    assert busy.headers["retry-after"] == "1"
+
+    release.set()
+    worker.join(5)
+    assert first["code"] == 200
+    assert client.post("/v1/execute", json=HELLO).status_code == 200  # slot freed
+
+
+def test_slot_is_released_when_executor_raises(
+    client: TestClient, executor: mock.MagicMock
+) -> None:
+    executor.execute.side_effect = [RuntimeError("bug"), make_result()]
+    with pytest.raises(RuntimeError):
+        client.post("/v1/execute", json=HELLO)
+    assert client.post("/v1/execute", json=HELLO).status_code == 200
+
+
+# ------------------------------------------------------------- health
+
+
+def test_healthz_is_ok(client: TestClient) -> None:
+    assert client.get("/healthz").json() == {"status": "ok"}
+
+
+def test_readyz_ok_when_executor_ready(client: TestClient) -> None:
+    response = client.get("/readyz")
+    assert (response.status_code, response.json()) == (200, {"status": "ready"})
+
+
+def test_readyz_503_when_docker_unavailable(client: TestClient, executor: mock.MagicMock) -> None:
+    executor.check_ready.side_effect = SandboxUnavailableError("daemon down")
+    response = client.get("/readyz")
+    assert response.status_code == 503
+    assert "daemon down" in response.json()["detail"]
+
+
+def test_openapi_docs_are_served(client: TestClient) -> None:
+    assert client.get("/docs").status_code == 200
+    assert "/v1/execute" in client.get("/openapi.json").json()["paths"]
+
+
+# ------------------------------------------------------------- lifecycle
+
+
+def test_startup_fails_fast_when_sandbox_unavailable(
+    settings: Settings, executor: mock.MagicMock
+) -> None:
+    executor.check_ready.side_effect = SandboxUnavailableError("image missing")
+    with pytest.raises(SandboxUnavailableError), TestClient(create_app(settings, executor)):
+        pass
+
+
+def test_startup_and_shutdown_remove_leftover_containers(
+    settings: Settings, executor: mock.MagicMock
+) -> None:
+    with TestClient(create_app(settings, executor)):
+        assert executor.remove_leftovers.call_count == 1  # crash recovery at start-up
+    assert executor.remove_leftovers.call_count == 2  # cleanup on exit
+
+
+def test_validation_error_does_not_echo_submitted_code(client: TestClient) -> None:
+    secret = "SECRET_PAYLOAD_" + "x" * 100
+    response = client.post("/v1/execute", json={"language": "cobol", "code": secret})
+    assert response.status_code == 422
+    assert secret not in response.text

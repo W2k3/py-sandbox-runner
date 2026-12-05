@@ -12,7 +12,7 @@ from docker import errors
 
 from sandbox_runner import telemetry
 from sandbox_runner.config import SandboxLimits, Settings
-from sandbox_runner.executor import Executor, _build_command
+from sandbox_runner.executor import Executor, SandboxUnavailableError, _build_command
 from sandbox_runner.models import ExecuteRequest, Language, TerminationReason
 
 PY_REQUEST = ExecuteRequest(language=Language.PYTHON, code="print('hi')")
@@ -303,3 +303,48 @@ def test_already_removed_container_is_not_an_error(
 ) -> None:
     container.remove.side_effect = errors.NotFound("gone")
     assert executor.execute(PY_REQUEST).termination_reason is TerminationReason.COMPLETED
+
+
+# ------------------------------------------------------------- readiness and cleanup
+
+
+def test_ready_when_daemon_answers_and_image_exists(
+    executor: Executor, client: mock.MagicMock
+) -> None:
+    executor.check_ready()
+    client.ping.assert_called_once()
+    client.images.get.assert_called_once_with("sandbox-runner/python:0.1.0")
+
+
+def test_not_ready_when_daemon_unreachable(executor: Executor, client: mock.MagicMock) -> None:
+    client.ping.side_effect = errors.DockerException("connection refused")
+    with pytest.raises(SandboxUnavailableError, match="daemon"):
+        executor.check_ready()
+
+
+def test_not_ready_when_image_missing(executor: Executor, client: mock.MagicMock) -> None:
+    client.images.get.side_effect = errors.ImageNotFound("nope")
+    with pytest.raises(SandboxUnavailableError, match="docker build"):
+        executor.check_ready()
+
+
+def test_remove_leftovers_removes_only_labelled_containers(
+    executor: Executor, client: mock.MagicMock
+) -> None:
+    stale = [mock.MagicMock(), mock.MagicMock()]
+    client.containers.list.return_value = stale
+    assert executor.remove_leftovers() == 2
+    client.containers.list.assert_called_once_with(
+        all=True, filters={"label": "app=sandbox-runner"}
+    )
+    for c in stale:
+        c.remove.assert_called_once_with(force=True)
+
+
+def test_remove_leftovers_tolerates_already_gone(
+    executor: Executor, client: mock.MagicMock
+) -> None:
+    gone = mock.MagicMock()
+    gone.remove.side_effect = errors.NotFound("gone")
+    client.containers.list.return_value = [gone]
+    assert executor.remove_leftovers() == 0

@@ -27,7 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Telemetry: exact memory peak from cgroup v2 `memory.peak`, run duration,
   streamed head-only output cap (64 KiB per stream) with truncation flags,
   Docker log file capped at 4 MiB per container (ADR 0005).
+- HTTP API (`uvicorn --factory sandbox_runner.api:app_from_env`): `POST /v1/execute`,
+  `/healthz`, `/readyz`, `/docs`; concurrency cap with 429 + Retry-After; 413 body
+  limit; 503 for infrastructure errors; start-up fail-fast and leftover cleanup
+  (ADR 0006).
 
 ### Fixed
+- 422 responses no longer echo submitted input (crashed on lone surrogates and
+  reflected untrusted code).
 - Output printed before a timeout was lost: `python -I` ignores
   `PYTHONUNBUFFERED`, so the command now passes `-u`.
