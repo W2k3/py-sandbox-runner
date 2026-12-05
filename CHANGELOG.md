@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-05
+
+First release.
+
 ### Added
 - Repository setup: Python 3.12 pin (`.python-version`), `.gitignore`,
   pre-commit hooks (ruff, mypy, unit tests), this changelog.
@@ -44,10 +48,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sandbox image applies Debian security updates at build time (fixes 7 HIGH CVEs
   in OpenSSL and zstd reported by trivy).
 
+- Docstrings on all public API, enforced by ruff (`D`, PEP 257).
+- Optional API container (`Dockerfile`, `docker-compose.yml`): non-root, read-only,
+  no capabilities, published on 127.0.0.1, with the Docker-socket warning.
+- Complete README: quickstart, API, isolation controls, architecture, threat model,
+  measured benchmarks, limitations.
+
 ### Fixed
+- The seccomp profile now ships inside the package, so a wheel install works
+  without the source tree.
 - Fork-bomb test passed without exercising the pids limit (parent exited at once);
   it now keeps the parent alive and asserts the limit was hit.
 - 422 responses no longer echo submitted input (crashed on lone surrogates and
   reflected untrusted code).
 - Output printed before a timeout was lost: `python -I` ignores
   `PYTHONUNBUFFERED`, so the command now passes `-u`.
+
+[Unreleased]: https://github.com/W2k3/py-sandbox-runner/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/W2k3/py-sandbox-runner/releases/tag/v0.1.0

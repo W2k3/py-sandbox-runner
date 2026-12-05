@@ -1,36 +1,253 @@
-py-sandbox-runner is an Isolated Execution Runtime for Untrusted AI Generated Code
+# py-sandbox-runner
 
-Autonomous AI agents frequently generate and run arbitrary Python or Bash code to analyze data, verify math and automate workflows. Executing untrusted LLM output directly on an application host exposes the server to data exfiltration, fork bombs, privilege escalation and lateral network attacks.
+**An isolated execution runtime for untrusted, AI-generated Python and Bash code.**
 
-py-sandbox-runner is a lightweight high concurrency execution engine built with Python (FastAPI) and the Docker SDK that runs untrusted code inside hardened, single use Linux containers enforcing strict kernel level isolation and returning structured execution telemetry in milliseconds.
+Autonomous AI agents often generate and run code to analyse data, check maths and
+automate workflows. Running untrusted LLM output directly on an application host
+exposes the server to data exfiltration, fork bombs, privilege escalation and
+lateral network attacks.
 
-Core Security & Isolation Controls
-Zero Network Access (network_mode="none"): Eliminates outbound HTTP/DNS exfiltration and internal LAN scanning from inside the sandbox.
+py-sandbox-runner is a small FastAPI service built on the Docker SDK. It runs each
+snippet in a **hardened, single-use Linux container**, returns structured telemetry,
+and destroys the container afterwards. Every isolation control is proven by an
+automated adversarial test.
 
-Kernel Resource Enforcement (cgroups): Caps CPU quota (0.5 vCPU), memory ceiling (128 MB and swap disabled) and process count (pids_limit=64) to neutralize fork bombs and memory exhaustion attacks.
+- Measured on a laptop: **85 ms median / 118 ms p95** end to end for a trivial run
+  (create, run, collect, destroy). See [Benchmarks](#benchmarks).
+- Built following *The Hitchhiker's Guide to Python* (Reitz & Schlusser).
 
-Immutable Filesystem (read_only=True): Mounts the container root filesystem as read only, permitting temporary writes strictly inside a volatile 16 MB in memory tmpfs /tmp volume.
+## Contents
+[Quickstart](#quickstart) · [API](#api) · [Isolation controls](#isolation-controls) ·
+[Architecture](#architecture) · [Threat model](#threat-model) ·
+[Benchmarks](#benchmarks) · [Limitations](#limitations-and-residual-risk) ·
+[Deployment](#deployment) · [Development](#development) · [TODO](#todo) · [License](#license)
 
-Privilege & Syscall Hardening: Drops all Linux capabilities (cap_drop=["ALL"]), blocks privilege escalation (no-new-privileges), runs as unprivileged nobody (UID 65534) and applies a custom seccomp profile.
+## Quickstart
 
-Deterministic Wall Clock Teardown: Enforces a strict 5-second execution deadline; any hung process is killed and force-removed (container.remove(force=True)) with zero lingering artifacts.
+Requirements: Python 3.12, Docker (Docker Desktop or Colima on macOS; Docker Engine
+with cgroup v2 on Linux).
 
-Architecture & Deliverables
-Execution API (POST /v1/execute): Async FastAPI service accepting Python or Bash payloads and returning stdout, stderr, exit code, execution duration, memory peak and termination reason (completed, timeout and oom_killed).
+```bash
+# 1. Build the sandbox image
+docker build -t sandbox-runner/python:0.1.0 sandbox-image/
 
-Interactive Web Playground: Browser based sandbox UI allowing users to run test scripts including simulated fork bombs, infinite loops and outbound network probes and inspect real time enforcement logs.
+# 2. Install (uv recommended; plain pip works too)
+uv sync                     # or: python -m venv .venv && .venv/bin/pip install -e .
 
-Verification & Load Benchmarks: Automated pytest adversarial security suite paired with k6 concurrency load tests measuring container cold start latency and throughput.
+# 3. Run the API on http://127.0.0.1:8000
+uv run uvicorn --factory sandbox_runner.api:app_from_env
+```
 
-TODO
+Open **http://127.0.0.1:8000/** for the playground: pick an attack preset (fork bomb,
+infinite loop, memory hog, network probe, disk write, privilege check, output flood),
+run it, and see which control stopped it. API docs are at `/docs`.
+
+## API
+
+```http
+POST /v1/execute
+Content-Type: application/json
+
+{"language": "python", "code": "print(sum(range(10)))"}
+```
+
+```json
+{
+  "run_id": "5954371e9a1344ac86315a398e7a15bd",
+  "stdout": "45\n",
+  "stderr": "",
+  "exit_code": 0,
+  "duration_ms": 23,
+  "memory_peak_bytes": 4575232,
+  "termination_reason": "completed",
+  "stdout_truncated": false,
+  "stderr_truncated": false
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `language` | `python` or `bash` |
+| `code` | 1 byte to 64 KiB of UTF-8, no NUL bytes |
+| `termination_reason` | `completed` (exited by itself, any exit code), `timeout` (killed at the 5 s deadline), `oom_killed` (hit the memory limit), `error` (infrastructure failure) |
+| `exit_code` | process exit code; `null` after a timeout |
+| `duration_ms` | wall time from container start to exit |
+| `memory_peak_bytes` | cgroup v2 `memory.peak`; `null` after a timeout |
+| `*_truncated` | output over 64 KiB per stream was cut (head kept) |
+
+| Status | When |
+|---|---|
+| 200 | the code ran, including `timeout` and `oom_killed`: the sandbox did its job |
+| 413 | body larger than `MAX_REQUEST_BYTES` |
+| 422 | invalid input (the error never echoes your input back) |
+| 429 | all sandbox slots busy; retry after `Retry-After` |
+| 503 | `termination_reason = error`: Docker or the image is unavailable |
+
+Other endpoints: `GET /healthz` (liveness), `GET /readyz` (Docker reachable and image
+present), `GET /` (playground), `GET /docs` (OpenAPI).
+
+Configuration (environment variables): `SANDBOX_IMAGE`, `SECCOMP_PROFILE`,
+`MAX_CONCURRENCY` (default 4), `QUEUE_TIMEOUT_S` (0.5), `MAX_REQUEST_BYTES` (128 KiB),
+`LOG_LEVEL` (INFO), `LOG_RAW_CODE` (false).
+
+## Isolation controls
+
+| Control | Setting | Stops | Proven by |
+|---|---|---|---|
+| No network | `network_mode="none"` (only `lo`) | data exfiltration, DNS, LAN scanning | `test_network_isolation.py` |
+| Process limit | `pids_limit=64` | fork bombs | `test_fork_bomb_is_contained_by_pids_limit` |
+| Memory limit | `mem_limit=128m`, `memswap_limit=128m` (swap off) | memory exhaustion | `test_memory_hog_reports_oom_killed` |
+| CPU quota | `nano_cpus` = 0.5 vCPU | CPU starvation of the host | `test_cpu_quota_respected_by_busy_loop` |
+| Deadline | 5 s wall clock, then kill + `remove(force=True)` | hangs, infinite loops | `test_infinite_loop_terminated_with_timeout_reason` |
+| Read-only root FS | `read_only=True` | persistence, tampering | `test_write_outside_tmp_raises_read_only_error` |
+| Scratch space | 16 MiB `tmpfs` at `/tmp`, `noexec,nosuid,nodev` | disk filling, running dropped binaries | `test_tmp_write_over_16mb_fails`, `test_executing_file_from_tmp_is_denied` |
+| Unprivileged user | UID/GID 65534 (`nobody`), setuid bits stripped from image | privilege escalation | `test_runs_as_nobody`, `test_no_setuid_binaries_exist` |
+| No capabilities | `cap_drop=["ALL"]` | kernel-level privileged operations | `test_no_capabilities_present` |
+| No new privileges | `no-new-privileges` | setuid/file-capability escalation | `test_no_new_privileges_flag_is_set` |
+| Syscall filter | seccomp: Docker default + 14 denials (`ptrace`, `mount`, `unshare`, `setns`, `bpf`, `keyctl`, `userfaultfd`, `personality`, …) | kernel attack surface | `test_seccomp.py` |
+| Output cap | 64 KiB per stream, streamed; Docker log file capped at 4 MiB | output flooding | `test_output_flood_is_contained` |
+| Teardown | context manager always force-removes; leftovers removed at start-up and shutdown | zombie containers | `test_teardown.py` + a leak check after **every** test |
+| API back-pressure | concurrency semaphore → 429; body size cap → 413 | API overload | `test_returns_429_when_capacity_exhausted` |
+
+> **On macOS** the Linux controls (seccomp, cgroups, pids) run inside Docker's Linux
+> VM (Docker Desktop or Colima). CI on a real Linux kernel (GitHub Actions
+> `ubuntu-latest`) is the authoritative check for the adversarial suite.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    C[Client / agent / browser] -->|POST /v1/execute| A[FastAPI app]
+    A --> S{Semaphore<br/>MAX_CONCURRENCY}
+    S -->|no slot in 0.5 s| R[429 Too Many Requests]
+    S -->|slot| T[Worker thread]
+    T --> E[Executor]
+    E -->|Docker SDK| D[Docker daemon]
+    D --> X[Ephemeral container<br/>no network · read-only · nobody<br/>cgroup limits · seccomp]
+    X -->|stdout, stderr, exit, memory.peak| E
+    E -->|ExecuteResult| A
+    E -.->|remove force=True| D
+```
+
+Imports go one way: `api → executor → telemetry / config / models`. The executor
+knows nothing about HTTP; the API never imports the Docker SDK.
+
+| Module | Role |
+|---|---|
+| `config.py` | `SandboxLimits` (frozen) and env-driven `Settings` |
+| `models.py` | `ExecuteRequest`, `ExecuteResult`, `Language`, `TerminationReason` |
+| `executor.py` | container launch with every control, deadline, guaranteed teardown |
+| `telemetry.py` | memory-peak probe, output capping, UTF-8-safe decoding, timing |
+| `api.py` | FastAPI app factory, concurrency cap, health checks, audit log |
+| `logging_config.py` | JSON logs to stdout |
+| `static/` | the playground (plain HTML/CSS/JS, strict CSP) |
+
+Design decisions are recorded in [`docs/decisions/`](docs/decisions/).
+
+## Threat model
+
+| Threat | Example | Control |
+|---|---|---|
+| Data exfiltration | `urlopen("http://evil")`, DNS lookup | no network |
+| LAN scanning | `socket.connect(("10.0.0.1", 22))` | no network |
+| Fork bomb | `:(){ :\|:& };:` | pids limit |
+| Memory exhaustion | `b"x" * 10**9` | memory limit, swap off |
+| CPU starvation | `while True: pass` | CPU quota + deadline |
+| Disk filling / persistence | writes to `/`, `/etc` | read-only root, 16 MiB tmpfs |
+| Running dropped binaries | write ELF to `/tmp`, execute | `noexec` tmpfs |
+| Privilege escalation | setuid, `sudo`, capabilities | nobody, no caps, no-new-privileges |
+| Dangerous syscalls | `ptrace`, `mount`, `unshare`, `keyctl` | seccomp |
+| Hanging process | `sleep 9999` | deadline + force remove |
+| Output flooding | `while True: print("x"*1000)` | output cap, log size cap |
+| API overload | 1,000 concurrent requests | semaphore → 429, body cap → 413 |
+| XSS via output in the playground | `print("<img onerror=…>")` | output rendered as text only, strict CSP |
+
+## Benchmarks
+
+Measured with k6 on an Apple M2 laptop; Docker 29.5 in a Colima VM with **2 vCPU and
+1.9 GiB**; default limits. Full method and numbers: [ADR 0009](docs/decisions/0009-benchmarks-and-max-concurrency.md).
+
+| Scenario | Successful runs/s | p50 | p95 | p99 |
+|---|---|---|---|---|
+| Cold start (1 user, sequential `print("hi")`) | 11.4 | 85 ms | 118 ms | 126 ms |
+| Ramp to 50 users, `MAX_CONCURRENCY=4` | 21.6 | 639 ms | 700 ms | 733 ms |
+| Hostile mix (20% infinite loops, 10% fork bombs), 20 users | 2.5 | 598 ms | 659 ms | 678 ms |
+
+- The sandboxed code itself takes ~18 ms for `print("hi")`; the rest is container
+  create/start/remove. Under load most latency is waiting for a slot.
+- `MAX_CONCURRENCY=4` was chosen from the data: 8 slots gave only 5% more throughput
+  for 28% higher p95 on this 2-vCPU VM (4 × 0.5 vCPU = 2 vCPU).
+- No request failed and no container was left behind in any run.
+
+Run them yourself: `loadtest/run_bench.sh cold 4` (scenarios: `cold`, `ramp`, `hostile`).
+
+## Limitations and residual risk
+
+- **Shared kernel.** Containers share the host kernel; a kernel exploit could escape.
+  Seccomp, no capabilities and an unprivileged user shrink that surface but do not
+  remove it. Stronger isolation: **gVisor** (`runsc`), **Kata Containers** or
+  **Firecracker** microVMs (future work).
+- **Capacity exhaustion.** Hostile code holds a slot for the full 5 s deadline. In the
+  hostile benchmark, 20% hostile traffic pushed the 429 rate to 92%: isolation held,
+  but other users were turned away. Per-client rate limits / fair queueing are v2.
+- **No authentication in v1.** Bind to `127.0.0.1` (the default). Add an API key
+  before exposing it anywhere.
+- **Memory peak is self-reported** by a wrapper inside the sandbox; code can fake its
+  *own* number (it cannot affect other runs). It is telemetry, not enforcement.
+- **Large output.** Beyond Docker's 4 MiB per-run log cap the daemon rotates, so the
+  returned 64 KiB head may come from the later part of the output.
+- One API instance per Docker daemon (start-up cleanup removes all sandbox containers).
+- Standard library only inside the sandbox; no package installs (network is off).
+
+## Deployment
+
+The service needs access to the Docker daemon. **Access to the Docker socket is
+root-equivalent on the host**: anyone who controls the API process can start a
+privileged container. Run it only where you would trust it with that, publish it on
+`127.0.0.1`, and never expose it to the internet without authentication.
+
+An optional container image for the API is provided (non-root user 10001, read-only
+root, no capabilities, given only the socket's group):
+
+```bash
+docker build -t sandbox-runner/python:0.1.0 sandbox-image/
+DOCKER_GID=$(stat -c %g /var/run/docker.sock) docker compose up --build   # on Linux
+```
+
+On Colima the socket's group inside the VM is 991 (the compose default).
+
+## Development
+
+```bash
+uv sync                          # dev dependencies included
+uv run pre-commit install        # ruff, mypy --strict, unit tests on every commit
+uv run pytest tests/unit         # fast, Docker mocked (< 1 s)
+uv run pytest -m docker          # adversarial suite against real Docker
+```
+
+- `tests/unit`: Docker mocked with `unittest.mock`; 100% coverage of `executor.py`.
+- `tests/adversarial`: real containers; each test attacks one control. A fixture
+  fails any test that leaves a container behind. Skipped cleanly if Docker is down.
+- CI (GitHub Actions): lint, unit (coverage gate 90%), adversarial on Ubuntu,
+  pip-audit and trivy. Actions are pinned to commit SHAs.
+- The seccomp profile is generated: `python sandbox-image/build_seccomp.py`.
+
+## TODO
 - [x] M0 Repo setup (venv, pre-commit, .gitignore, CHANGELOG)
 - [x] M1 Skeleton: layout, pyproject.toml, config.py, models.py + unit tests
 - [x] M2 Minimal executor: network off, timeout, guaranteed teardown
 - [x] M3 Full hardening: memory, pids, CPU, read-only FS, tmpfs, caps, UID, no-new-privileges, seccomp
 - [x] M4 Telemetry: memory peak, duration, OOM detection, output truncation
 - [x] M5 API: /v1/execute, health endpoints, concurrency cap (429)
-- [ ] M6 CI on GitHub Actions
+- [x] M6 CI on GitHub Actions
 - [x] M7 Web playground
 - [x] M8 JSON diagnostic + audit logging
 - [x] M9 k6 benchmarks with measured numbers
-- [ ] M10 Release v0.1.0
+- [x] M10 Release v0.1.0
+- [ ] v2: API-key authentication and per-client rate limiting / fair queueing
+- [ ] v2: Prometheus `/metrics`; streaming output (SSE)
+- [ ] v2: pre-warmed container pool; gVisor / Firecracker isolation
+
+## License
+
+MIT. See [LICENSE](LICENSE).

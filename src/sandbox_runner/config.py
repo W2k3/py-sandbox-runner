@@ -9,8 +9,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-_PACKAGE_ROOT = Path(__file__).resolve().parents[2]
-_DEFAULT_SECCOMP = _PACKAGE_ROOT / "sandbox-image" / "seccomp.json"
+# Shipped inside the package so a wheel install works without the source tree.
+_DEFAULT_SECCOMP = Path(__file__).resolve().parent / "seccomp.json"
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,7 @@ class SandboxLimits:
     log_max_size: str = "4m"  # Docker's own log file cap per container (disk protection)
 
     def __post_init__(self) -> None:
+        """Reject limits that would disable a control or break the kernel arg limit."""
         for name in ("cpu_nano", "pids", "max_code_bytes", "max_output_bytes"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be positive")
@@ -52,6 +53,7 @@ class Settings:
     log_raw_code: bool = False  # debug only: audit log stores a hash by default
 
     def __post_init__(self) -> None:
+        """Reject settings that could never work."""
         if self.max_concurrency < 1:
             raise ValueError("max_concurrency must be >= 1")
         if self.queue_timeout_s < 0:

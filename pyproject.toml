@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "py-sandbox-runner"
-version = "0.1.0.dev0"
+dynamic = ["version"]  # single source: src/sandbox_runner/__init__.py
 description = "Isolated runtime that executes untrusted Python/Bash code in hardened, single-use Docker containers."
 readme = "README.md"
 license = "MIT"
@@ -14,6 +14,7 @@ authors = [{ name = "Marvin Wamoni Woduwa" }]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
+    "Development Status :: 3 - Alpha",
     "License :: OSI Approved :: MIT License",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
@@ -40,6 +41,9 @@ dev = [
     "types-requests",
 ]
 
+[tool.hatch.version]
+path = "src/sandbox_runner/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/sandbox_runner"]
 
@@ -60,10 +64,15 @@ select = [
     "S",        # bandit security checks
     "SIM",      # simplifications
     "RUF",
+    "D",        # pydocstyle: docstrings on public API (PEP 257)
 ]
 
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S108"]   # pytest uses assert; /tmp paths are inside the sandbox
+"tests/**" = ["S101", "S108", "D"]   # pytest uses assert; /tmp is in the sandbox; test names are the docs
+"sandbox-image/**" = ["D"]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]

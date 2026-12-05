@@ -19,6 +19,7 @@ class JsonFormatter(logging.Formatter):
     """Format each record as one JSON object on one line."""
 
     def format(self, record: logging.LogRecord) -> str:
+        """Return ``record`` as a JSON string with its structured fields merged in."""
         entry: dict[str, Any] = {
             "time": datetime.fromtimestamp(record.created, UTC)
             .isoformat(timespec="milliseconds")

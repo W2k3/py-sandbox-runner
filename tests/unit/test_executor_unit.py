@@ -348,3 +348,16 @@ def test_remove_leftovers_tolerates_already_gone(
     gone.remove.side_effect = errors.NotFound("gone")
     client.containers.list.return_value = [gone]
     assert executor.remove_leftovers() == 0
+
+
+def test_not_ready_when_image_inspection_fails(executor: Executor, client: mock.MagicMock) -> None:
+    client.images.get.side_effect = errors.APIError("daemon busy")
+    with pytest.raises(SandboxUnavailableError, match="cannot inspect image"):
+        executor.check_ready()
+
+
+def test_from_env_builds_client_from_environment() -> None:
+    with mock.patch("sandbox_runner.executor.docker.from_env") as from_env:
+        executor = Executor.from_env(Settings())
+    from_env.assert_called_once_with()
+    assert executor._client is from_env.return_value

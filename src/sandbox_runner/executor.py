@@ -60,6 +60,7 @@ class Executor:
         settings: Settings,
         limits: SandboxLimits = DEFAULT_LIMITS,
     ) -> None:
+        """Load the seccomp profile now, so a bad deployment fails at start-up."""
         self._client = client
         self._settings = settings
         self._limits = limits
@@ -183,7 +184,7 @@ class Executor:
         outcome.duration_ms = telemetry.elapsed_ms(started)
 
     def _check_oom(self, container: Container, outcome: _Outcome) -> None:
-        """A run the kernel OOM-killed is reported as such (timeout takes precedence)."""
+        """Mark the run ``oom_killed`` if the kernel killed it (timeout takes precedence)."""
         if outcome.reason is TerminationReason.TIMEOUT:
             return
         container.reload()
