@@ -24,6 +24,10 @@ The executor refuses to start if the profile is missing or not an allowlist.
 - setuid/setgid bits stripped; `apt`, `dpkg`, `su` removed; `USER 65534:65534`.
 
 ## Patching process
+The build runs `apt-get upgrade` before removing apt, so Debian security fixes land
+even when the pinned base lags (first CI scan found 7 fixable HIGH CVEs in OpenSSL
+and zstd; upstream had not rebuilt `python:3.12-slim` yet). The base is pinned;
+the patch layer is dated by the build. To move the base:
 1. `docker pull python:3.12-slim`, read the new digest (`docker inspect --format '{{index .RepoDigests 0}}'`).
 2. Update the `FROM` digest, bump the image tag (`SANDBOX_IMAGE`), rebuild.
 3. Run the adversarial suite (`pytest -m docker`); CI's optional trivy scan checks CVEs.

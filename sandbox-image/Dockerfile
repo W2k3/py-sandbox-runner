@@ -5,10 +5,14 @@
 # To patch: `docker pull python:3.12-slim`, take the new digest, bump the tag.
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
-# 1. Strip setuid/setgid bits (su, mount, passwd, ...): no binary may gain root.
-# 2. Remove package managers and su: nothing to install or escalate with
+# 1. Apply Debian security updates (the pinned base can lag behind fixes; CI's
+#    trivy scan fails on fixable HIGH/CRITICAL CVEs). Base pinned, patches dated.
+# 2. Strip setuid/setgid bits (su, mount, passwd, ...): no binary may gain root.
+# 3. Remove package managers and su: nothing to install or escalate with
 #    (the network is off anyway; this is defence in depth).
-RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} + \
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+ && find / -xdev -perm /6000 -type f -exec chmod a-s {} + \
  && rm -rf /usr/bin/apt* /usr/bin/dpkg* /usr/sbin/dpkg* /usr/bin/su \
            /var/lib/apt/lists/* /var/cache/apt /var/cache/debconf
 
