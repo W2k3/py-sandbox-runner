@@ -1,0 +1,24 @@
+# Run the API in a container:
+#   docker build -t sandbox-runner/python:0.1.0 sandbox-image/   # the sandbox image
+#   DOCKER_GID=$(stat -c %g /var/run/docker.sock) docker compose up --build
+#
+# SECURITY: mounting /var/run/docker.sock gives this service ROOT-EQUIVALENT
+# control of the host. Published on 127.0.0.1 only. See README "Deployment".
+services:
+  api:
+    build: .
+    image: sandbox-runner/api:0.1.0
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:-991}" # group that owns the socket (991 on Colima; often 999 or 998)
+    environment:
+      SANDBOX_IMAGE: sandbox-runner/python:0.1.0
+      MAX_CONCURRENCY: "4"
+      LOG_LEVEL: INFO
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped

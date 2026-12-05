@@ -72,3 +72,11 @@ def test_malformed_env_value_fails_fast_with_clear_message() -> None:
 def test_zero_concurrency_is_rejected() -> None:
     with pytest.raises(ValueError, match="max_concurrency"):
         Settings.from_env({"MAX_CONCURRENCY": "0"})
+
+
+def test_default_seccomp_profile_ships_inside_the_package() -> None:
+    import sandbox_runner
+
+    package_dir = Path(sandbox_runner.__file__).parent
+    assert Settings().seccomp_profile == package_dir / "seccomp.json"
+    assert Settings().seccomp_profile.is_file()

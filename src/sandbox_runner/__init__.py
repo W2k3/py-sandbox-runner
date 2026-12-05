@@ -8,7 +8,7 @@ Public API (import from the submodules, keeping this file thin):
 
 import logging
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.1.0"
 
 # Library code never configures logging; the application does (Ch 4 "Logging").
 logging.getLogger(__name__).addHandler(logging.NullHandler())

@@ -129,7 +129,7 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     async def playground() -> FileResponse:
-        """The browser playground."""
+        """Serve the browser playground."""
         return FileResponse(_STATIC_DIR / "index.html")
 
     @app.get("/healthz")
@@ -150,7 +150,7 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
 
 
 def app_from_env() -> FastAPI:
-    """Factory for uvicorn: settings from environment variables, real Docker client."""
+    """Build the app for uvicorn from environment variables and a real Docker client."""
     settings = Settings.from_env()
     configure_logging(settings.log_level)
     return create_app(settings, Executor.from_env(settings))

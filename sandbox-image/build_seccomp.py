@@ -1,4 +1,4 @@
-"""Generate sandbox-image/seccomp.json from Docker's default profile plus extra denials.
+"""Generate src/sandbox_runner/seccomp.json from Docker's default profile plus extra denials.
 
 Usage:  python sandbox-image/build_seccomp.py
 
@@ -16,7 +16,7 @@ UPSTREAM_COMMIT = "a0fa70805f742f7da15b367770d802ea2a86c68b"  # moby/profiles
 UPSTREAM_URL = (
     f"https://raw.githubusercontent.com/moby/profiles/{UPSTREAM_COMMIT}/seccomp/default.json"
 )
-OUTPUT = Path(__file__).with_name("seccomp.json")
+OUTPUT = Path(__file__).resolve().parents[1] / "src" / "sandbox_runner" / "seccomp.json"
 
 DENIED = sorted(
     {

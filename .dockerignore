@@ -1,0 +1,10 @@
+.venv
+.git
+**/__pycache__
+.*_cache
+dist
+loadtest
+tests
+docs
+*.md
+!README.md
