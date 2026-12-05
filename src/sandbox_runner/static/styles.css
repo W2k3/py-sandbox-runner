@@ -30,6 +30,7 @@ button.primary { background: var(--accent); color: #fff; border-color: var(--acc
 button:disabled { opacity: .6; cursor: progress; }
 .explain { min-height: 2.6em; margin: 4px 0 10px; color: var(--muted); font-size: .9rem; }
 .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+#apikey { font: inherit; flex: 1; min-width: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 textarea, pre.out { width: 100%; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
   background: var(--code-bg); color: var(--code-text); border-radius: 8px; padding: 12px; border: 0; }

@@ -78,9 +78,10 @@ Content-Type: application/json
 | Status | When |
 |---|---|
 | 200 | the code ran, including `timeout` and `oom_killed`: the sandbox did its job |
+| 401 | `API_KEYS` is set and the `Authorization: Bearer <key>` header is missing or wrong |
 | 413 | body larger than `MAX_REQUEST_BYTES` |
 | 422 | invalid input (the error never echoes your input back) |
-| 429 | all sandbox slots busy; retry after `Retry-After` |
+| 429 | over your per-client share or rate limit, or all slots busy; retry after `Retry-After` |
 | 503 | `termination_reason = error`: Docker or the image is unavailable |
 
 Other endpoints: `GET /healthz` (liveness), `GET /readyz` (Docker reachable and image
@@ -88,7 +89,13 @@ present), `GET /` (playground), `GET /docs` (OpenAPI).
 
 Configuration (environment variables): `SANDBOX_IMAGE`, `SECCOMP_PROFILE`,
 `MAX_CONCURRENCY` (default 4), `QUEUE_TIMEOUT_S` (0.5), `MAX_REQUEST_BYTES` (128 KiB),
-`LOG_LEVEL` (INFO), `LOG_RAW_CODE` (false).
+`LOG_LEVEL` (INFO), `LOG_RAW_CODE` (false), `API_KEYS` (`client_id:key,...`; unset =
+auth off), `PER_CLIENT_CONCURRENCY` (2), `RATE_LIMIT_PER_MINUTE` (60), `RATE_LIMIT_BURST` (10).
+
+```bash
+curl -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \
+     -d '{"language":"bash","code":"echo hi"}' http://127.0.0.1:8000/v1/execute
+```
 
 ## Isolation controls
 
@@ -108,6 +115,8 @@ Configuration (environment variables): `SANDBOX_IMAGE`, `SECCOMP_PROFILE`,
 | Output cap | 64 KiB per stream, streamed; Docker log file capped at 4 MiB | output flooding | `test_output_flood_is_contained` |
 | Teardown | context manager always force-removes; leftovers removed at start-up and shutdown | zombie containers | `test_teardown.py` + a leak check after **every** test |
 | API back-pressure | concurrency semaphore → 429; body size cap → 413 | API overload | `test_returns_429_when_capacity_exhausted` |
+| Authentication | API keys (SHA-256 digests, constant-time compare) → 401 | anonymous use | `test_missing_key_is_401` |
+| Fair share | per-client concurrency share + token-bucket rate limit → 429 | one client starving others | `test_attacker_at_its_share_does_not_block_another_client`, k6 `fair` |
 
 > **On macOS** the Linux controls (seccomp, cgroups, pids) run inside Docker's Linux
 > VM (Docker Desktop or Colima). CI on a real Linux kernel (GitHub Actions
@@ -187,11 +196,12 @@ Run them yourself: `loadtest/run_bench.sh cold 4` (scenarios: `cold`, `ramp`, `h
   Seccomp, no capabilities and an unprivileged user shrink that surface but do not
   remove it. Stronger isolation: **gVisor** (`runsc`), **Kata Containers** or
   **Firecracker** microVMs (future work).
-- **Capacity exhaustion.** Hostile code holds a slot for the full 5 s deadline. In the
-  hostile benchmark, 20% hostile traffic pushed the 429 rate to 92%: isolation held,
-  but other users were turned away. Per-client rate limits / fair queueing are v2.
-- **No authentication in v1.** Bind to `127.0.0.1` (the default). Add an API key
-  before exposing it anywhere.
+- **Capacity exhaustion** (fixed in v2 for a single client). One attacker key with
+  15 parallel users used to lock out 66% of honest requests; with per-client fair
+  share it is 0% ([ADR 0011](docs/decisions/0011-authentication-and-fair-share.md)).
+  Many attacker keys still add up: control who gets keys.
+- **Authentication is off unless `API_KEYS` is set** (a warning is logged). Always
+  set keys before exposing the service beyond `127.0.0.1`.
 - **Memory peak is self-reported** by a wrapper inside the sandbox; code can fake its
   *own* number (it cannot affect other runs). It is telemetry, not enforcement.
 - **Large output.** Beyond Docker's 4 MiB per-run log cap the daemon rotates, so the
@@ -244,7 +254,7 @@ uv run pytest -m docker          # adversarial suite against real Docker
 - [x] M8 JSON diagnostic + audit logging
 - [x] M9 k6 benchmarks with measured numbers
 - [x] M10 Release v0.1.0
-- [ ] v2: API-key authentication and per-client rate limiting / fair queueing
+- [x] v2: API-key authentication and per-client rate limiting / fair share
 - [ ] v2: Prometheus `/metrics`; streaming output (SSE)
 - [ ] v2: pre-warmed container pool; gVisor / Firecracker isolation
 

@@ -13,10 +13,10 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import anyio.to_thread
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -25,6 +25,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from sandbox_runner import __version__
+from sandbox_runner.access import ClientLimiter
 from sandbox_runner.config import Settings
 from sandbox_runner.executor import Executor, SandboxUnavailableError
 from sandbox_runner.logging_config import configure_logging
@@ -33,7 +34,7 @@ from sandbox_runner.models import ExecuteRequest, ExecuteResult, TerminationReas
 logger = logging.getLogger(__name__)
 audit_logger = logging.getLogger("sandbox_runner.audit")  # one record per run
 
-_RETRY_AFTER_S = "1"
+_RETRY_AFTER_S = 1
 _STATIC_DIR = Path(__file__).parent / "static"
 
 # Playground pages: scripts/styles only from this origin, no inline script, no
@@ -59,11 +60,18 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
             logger.critical("start-up check failed, refusing to start: %s", exc)
             raise
         await anyio.to_thread.run_sync(executor.remove_leftovers)  # crash recovery
+        if not settings.api_keys.enabled:
+            logger.warning(
+                "API_KEYS is not set: authentication is OFF. Fine for local use on "
+                "127.0.0.1; never expose this service without keys."
+            )
         logger.info(
-            "sandbox-runner %s ready (image=%s, max_concurrency=%d)",
+            "sandbox-runner %s ready (image=%s, max_concurrency=%d, per_client=%d, auth=%s)",
             __version__,
             settings.sandbox_image,
             settings.max_concurrency,
+            settings.per_client_concurrency,
+            "on" if settings.api_keys.enabled else "off",
         )
         yield
         await anyio.to_thread.run_sync(executor.remove_leftovers)
@@ -79,39 +87,63 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
     )
     app.add_exception_handler(RequestValidationError, _validation_error_without_input)
     slots = asyncio.Semaphore(settings.max_concurrency)
+    limiter = ClientLimiter(
+        concurrency=settings.per_client_concurrency,
+        per_minute=settings.rate_limit_per_minute,
+        burst=settings.rate_limit_burst,
+    )
+
+    def authenticate(http_request: Request) -> str:
+        """Return the caller's client id; 401 if keys are configured and none match."""
+        if not settings.api_keys.enabled:
+            return f"ip:{_client_ip(http_request)}"
+        scheme, _, presented = http_request.headers.get("authorization", "").partition(" ")
+        client = (
+            settings.api_keys.client_for(presented.strip()) if scheme.lower() == "bearer" else None
+        )
+        if client is None:
+            raise HTTPException(
+                status_code=401,
+                detail="missing or invalid API key",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return client
 
     @app.post(
         "/v1/execute",
         response_model=ExecuteResult,
         responses={
+            401: {"description": "Missing or invalid API key (when API_KEYS is set)"},
             413: {"description": "Request body too large"},
-            429: {"description": "All sandbox slots busy; retry after the Retry-After delay"},
+            429: {"description": "Client limit or all slots busy; retry after Retry-After"},
             503: {"model": ExecuteResult, "description": "Sandbox infrastructure failure"},
         },
     )
-    async def execute(request: ExecuteRequest, http_request: Request) -> Any:
+    async def execute(
+        request: ExecuteRequest,
+        http_request: Request,
+        client_id: str = Depends(authenticate),
+    ) -> Any:
         """Run code in a fresh sandbox and return its telemetry.
 
         A run that times out or is OOM-killed is still a 200: the sandbox worked.
         """
+        rejection = limiter.try_acquire(client_id)
+        if rejection is not None:
+            _reject(client_id, http_request, rejection.reason, rejection.retry_after_s)
         try:
-            await asyncio.wait_for(slots.acquire(), timeout=settings.queue_timeout_s)
-        except TimeoutError:
-            logger.warning(
-                "rejected: sandbox capacity exhausted",
-                extra={"fields": {"event": "rejected", "client_ip": _client_ip(http_request)}},
-            )
-            raise HTTPException(
-                status_code=429,
-                detail="sandbox capacity exhausted; retry shortly",
-                headers={"Retry-After": _RETRY_AFTER_S},
-            ) from None
-        try:
-            # The Docker SDK blocks: run it in a worker thread, not the event loop.
-            result = await anyio.to_thread.run_sync(executor.execute, request)
+            try:
+                await asyncio.wait_for(slots.acquire(), timeout=settings.queue_timeout_s)
+            except TimeoutError:
+                _reject(client_id, http_request, "sandbox capacity exhausted", _RETRY_AFTER_S)
+            try:
+                # The Docker SDK blocks: run it in a worker thread, not the event loop.
+                result = await anyio.to_thread.run_sync(executor.execute, request)
+            finally:
+                slots.release()
         finally:
-            slots.release()
-        _audit(request, result, _client_ip(http_request), settings.log_raw_code)
+            limiter.release(client_id)
+        _audit(request, result, client_id, _client_ip(http_request), settings.log_raw_code)
         if result.termination_reason is TerminationReason.ERROR:
             return JSONResponse(status_code=503, content=result.model_dump(mode="json"))
         return result
@@ -172,7 +204,30 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _audit(request: ExecuteRequest, result: ExecuteResult, client_ip: str, raw: bool) -> None:
+def _reject(client_id: str, http_request: Request, reason: str, retry_after_s: int) -> NoReturn:
+    """Log a refused request and raise 429 with ``Retry-After``."""
+    logger.warning(
+        "rejected: %s",
+        reason,
+        extra={
+            "fields": {
+                "event": "rejected",
+                "reason": reason,
+                "client_id": client_id,
+                "client_ip": _client_ip(http_request),
+            }
+        },
+    )
+    raise HTTPException(
+        status_code=429,
+        detail=f"{reason}; retry shortly",
+        headers={"Retry-After": str(retry_after_s)},
+    )
+
+
+def _audit(
+    request: ExecuteRequest, result: ExecuteResult, client_id: str, client_ip: str, raw: bool
+) -> None:
     """Write the audit record: who ran what, and what happened (Ch 4 "Logging")."""
     code_bytes = request.code.encode("utf-8")
     fields: dict[str, Any] = {
@@ -185,6 +240,7 @@ def _audit(request: ExecuteRequest, result: ExecuteResult, client_ip: str, raw: 
         "exit_code": result.exit_code,
         "duration_ms": result.duration_ms,
         "memory_peak_bytes": result.memory_peak_bytes,
+        "client_id": client_id,
         "client_ip": client_ip,
     }
     if raw:  # debug only (LOG_RAW_CODE): code may contain secrets

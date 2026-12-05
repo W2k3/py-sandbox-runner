@@ -80,3 +80,33 @@ def test_default_seccomp_profile_ships_inside_the_package() -> None:
     package_dir = Path(sandbox_runner.__file__).parent
     assert Settings().seccomp_profile == package_dir / "seccomp.json"
     assert Settings().seccomp_profile.is_file()
+
+
+def test_v2_access_settings_from_env() -> None:
+    settings = Settings.from_env(
+        {
+            "API_KEYS": "alice:" + "k" * 32,
+            "PER_CLIENT_CONCURRENCY": "1",
+            "RATE_LIMIT_PER_MINUTE": "30",
+            "RATE_LIMIT_BURST": "5",
+        }
+    )
+    assert settings.api_keys.client_for("k" * 32) == "alice"
+    assert (settings.per_client_concurrency, settings.rate_limit_per_minute) == (1, 30)
+    assert settings.rate_limit_burst == 5
+
+
+def test_defaults_leave_auth_off_with_fair_share_on() -> None:
+    settings = Settings()
+    assert settings.api_keys.enabled is False
+    assert settings.per_client_concurrency == 2
+
+
+def test_bad_api_key_spec_fails_fast() -> None:
+    with pytest.raises(ValueError, match="invalid environment configuration"):
+        Settings.from_env({"API_KEYS": "alice:short"})
+
+
+def test_settings_repr_never_contains_keys() -> None:
+    key = "s" * 32
+    assert key not in repr(Settings.from_env({"API_KEYS": f"alice:{key}"}))
