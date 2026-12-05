@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import docker
 import requests.exceptions
 from docker import DockerClient, errors
 from docker.models.containers import Container
@@ -26,6 +27,11 @@ from sandbox_runner.models import ExecuteRequest, ExecuteResult, Language, Termi
 logger = logging.getLogger(__name__)
 
 APP_LABEL = "sandbox-runner"
+_LABEL_FILTER = {"label": f"app={APP_LABEL}"}
+
+
+class SandboxUnavailableError(RuntimeError):
+    """Docker or the sandbox image is not usable; no run can succeed."""
 
 
 @dataclass
@@ -93,6 +99,41 @@ class Executor:
             stdout_truncated=outcome.stdout_truncated,
             stderr_truncated=outcome.stderr_truncated,
         )
+
+    @classmethod
+    def from_env(cls, settings: Settings) -> "Executor":
+        """Executor with a Docker client configured from the environment (DOCKER_HOST...)."""
+        return cls(docker.from_env(), settings)
+
+    def check_ready(self) -> None:
+        """Raise ``SandboxUnavailableError`` unless runs can start right now."""
+        try:
+            self._client.ping()
+        except errors.DockerException as exc:
+            raise SandboxUnavailableError(f"Docker daemon not reachable: {exc}") from exc
+        image = self._settings.sandbox_image
+        try:
+            self._client.images.get(image)
+        except errors.ImageNotFound as exc:
+            raise SandboxUnavailableError(
+                f"sandbox image {image!r} not found; build it with: "
+                f"docker build -t {image} sandbox-image/"
+            ) from exc
+        except errors.DockerException as exc:
+            raise SandboxUnavailableError(f"cannot inspect image {image!r}: {exc}") from exc
+
+    def remove_leftovers(self) -> int:
+        """Force-remove any container this service created; return how many."""
+        removed = 0
+        for container in self._client.containers.list(all=True, filters=_LABEL_FILTER):
+            try:
+                container.remove(force=True)
+                removed += 1
+            except errors.NotFound:
+                pass
+        if removed:
+            logger.warning("removed %d leftover sandbox container(s)", removed)
+        return removed
 
     # ------------------------------------------------------------------ steps
 

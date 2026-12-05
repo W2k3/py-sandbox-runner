@@ -1,0 +1,128 @@
+"""HTTP API: a thin FastAPI layer over ``Executor``.
+
+Run with:  uvicorn --factory sandbox_runner.api:app_from_env
+
+The app is built by a factory (no module-level app or globals), so importing this
+module does not touch Docker and tests can inject a mock executor. This module
+never imports the Docker SDK: Docker knowledge stays in the executor.
+"""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+import anyio.to_thread
+from fastapi import FastAPI, HTTPException
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.requests import Request
+
+from sandbox_runner import __version__
+from sandbox_runner.config import Settings
+from sandbox_runner.executor import Executor, SandboxUnavailableError
+from sandbox_runner.models import ExecuteRequest, ExecuteResult, TerminationReason
+
+logger = logging.getLogger(__name__)
+
+_RETRY_AFTER_S = "1"
+
+
+def create_app(settings: Settings, executor: Executor) -> FastAPI:
+    """Build the FastAPI app around an injected executor."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        try:
+            await anyio.to_thread.run_sync(executor.check_ready)
+        except SandboxUnavailableError as exc:
+            logger.critical("start-up check failed, refusing to start: %s", exc)
+            raise
+        await anyio.to_thread.run_sync(executor.remove_leftovers)  # crash recovery
+        logger.info(
+            "sandbox-runner %s ready (image=%s, max_concurrency=%d)",
+            __version__,
+            settings.sandbox_image,
+            settings.max_concurrency,
+        )
+        yield
+        await anyio.to_thread.run_sync(executor.remove_leftovers)
+
+    app = FastAPI(
+        title="py-sandbox-runner",
+        version=__version__,
+        summary="Run untrusted Python/Bash code in hardened, single-use containers.",
+        lifespan=lifespan,
+        # Rejects larger bodies with 413 while they stream in, before JSON parsing,
+        # whether or not the client sent a Content-Length.
+        max_body_size=settings.max_request_bytes,
+    )
+    app.add_exception_handler(RequestValidationError, _validation_error_without_input)
+    slots = asyncio.Semaphore(settings.max_concurrency)
+
+    @app.post(
+        "/v1/execute",
+        response_model=ExecuteResult,
+        responses={
+            413: {"description": "Request body too large"},
+            429: {"description": "All sandbox slots busy; retry after the Retry-After delay"},
+            503: {"model": ExecuteResult, "description": "Sandbox infrastructure failure"},
+        },
+    )
+    async def execute(request: ExecuteRequest) -> Any:
+        """Run code in a fresh sandbox and return its telemetry.
+
+        A run that times out or is OOM-killed is still a 200: the sandbox worked.
+        """
+        try:
+            await asyncio.wait_for(slots.acquire(), timeout=settings.queue_timeout_s)
+        except TimeoutError:
+            raise HTTPException(
+                status_code=429,
+                detail="sandbox capacity exhausted; retry shortly",
+                headers={"Retry-After": _RETRY_AFTER_S},
+            ) from None
+        try:
+            # The Docker SDK blocks: run it in a worker thread, not the event loop.
+            result = await anyio.to_thread.run_sync(executor.execute, request)
+        finally:
+            slots.release()
+        if result.termination_reason is TerminationReason.ERROR:
+            return JSONResponse(status_code=503, content=result.model_dump(mode="json"))
+        return result
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, str]:
+        """Liveness: the process is up and serving."""
+        return {"status": "ok"}
+
+    @app.get("/readyz", responses={503: {"description": "Docker or the image is unavailable"}})
+    async def readyz() -> dict[str, str]:
+        """Readiness: Docker reachable and sandbox image present."""
+        try:
+            await anyio.to_thread.run_sync(executor.check_ready)
+        except SandboxUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {"status": "ready"}
+
+    return app
+
+
+def app_from_env() -> FastAPI:
+    """Factory for uvicorn: settings from environment variables, real Docker client."""
+    settings = Settings.from_env()
+    return create_app(settings, Executor.from_env(settings))
+
+
+async def _validation_error_without_input(request: Request, exc: Exception) -> JSONResponse:
+    """422 response that never echoes the submitted input back.
+
+    FastAPI's default includes each invalid value: that reflects untrusted code to
+    the client and crashes on values JSON cannot encode (e.g. a lone surrogate).
+    """
+    if not isinstance(exc, RequestValidationError):  # registered only for this type
+        raise exc
+    errors = [{k: v for k, v in e.items() if k not in {"input", "ctx"}} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})

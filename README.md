@@ -28,7 +28,7 @@ TODO
 - [x] M2 Minimal executor: network off, timeout, guaranteed teardown
 - [x] M3 Full hardening: memory, pids, CPU, read-only FS, tmpfs, caps, UID, no-new-privileges, seccomp
 - [x] M4 Telemetry: memory peak, duration, OOM detection, output truncation
-- [ ] M5 API: /v1/execute, health endpoints, concurrency cap (429)
+- [x] M5 API: /v1/execute, health endpoints, concurrency cap (429)
 - [ ] M6 CI on GitHub Actions
 - [ ] M7 Web playground
 - [ ] M8 JSON diagnostic + audit logging
