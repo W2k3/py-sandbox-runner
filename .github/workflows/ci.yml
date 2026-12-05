@@ -67,14 +67,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync
-      - name: Install gVisor (checksum verified)
+      - name: Install gVisor (pinned release, checksum in this file)
+        env:
+          GVISOR_RELEASE: "20261130.0"
+          GVISOR_SHA512: 8f8f9763dc3dc7df0962ad1cd694d06542154f9b56bfc5d385d94efb698a55e5bef9835841840f173725c3a8f029c33d786f6902225dbd05edeb5984fa2c2a55
         run: |
           set -euo pipefail
-          url="https://storage.googleapis.com/gvisor/releases/release/latest/$(uname -m)"
           cd "$RUNNER_TEMP"
-          curl -fsSLO "$url/runsc" -O "$url/runsc.sha512"
-          sha512sum -c runsc.sha512
-          chmod a+rx runsc && sudo mv runsc /usr/local/bin/
+          curl -fsSLo gvisor.tar.bz2 \
+            "https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE}/x86_64/gvisor.tar.bz2"
+          echo "${GVISOR_SHA512}  gvisor.tar.bz2" | sha512sum -c -
+          # runsc plus its gvisor-bin/ helpers (the Sentry ships as a separate binary).
+          sudo tar -xjf gvisor.tar.bz2 -C /usr/local/bin
           # --oci-seccomp: enforce the container's seccomp profile inside gVisor too.
           sudo /usr/local/bin/runsc install -- --oci-seccomp
           sudo systemctl reload docker

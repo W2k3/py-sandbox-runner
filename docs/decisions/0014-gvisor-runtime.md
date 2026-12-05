@@ -26,7 +26,11 @@ future work.
   (expected candidates: cgroup `memory.peak` visibility, errno for denied calls,
   start-up latency). Each confirmed difference gets a test adjustment or a note
   here; then the job becomes blocking.
-- The runsc binary is downloaded with its published SHA-512 and verified.
+- gVisor is pinned to a dated release (`20261130.0`) and its tarball's SHA-512 is
+  committed in the workflow, so a tampered download fails (a checksum fetched from
+  the same server would only catch corruption). Upgrades are a reviewed diff.
+  Releases now ship as `gvisor.tar.bz2` (runsc + `gvisor-bin/` helpers); the old
+  `release/latest/<arch>/runsc` URL returns 404.
 
 ## Consequences
 - Higher start-up and syscall cost; re-run the k6 `cold` scenario before enabling
