@@ -10,3 +10,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Repository setup: Python 3.12 pin (`.python-version`), `.gitignore`,
   pre-commit hooks (ruff, mypy, unit tests), this changelog.
+- Project skeleton: `pyproject.toml` (src layout, uv lock), `SandboxLimits` and
+  env-driven `Settings`, request/result models with validation, unit tests.
