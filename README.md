@@ -30,7 +30,7 @@ TODO
 - [x] M4 Telemetry: memory peak, duration, OOM detection, output truncation
 - [x] M5 API: /v1/execute, health endpoints, concurrency cap (429)
 - [ ] M6 CI on GitHub Actions
-- [ ] M7 Web playground
+- [x] M7 Web playground
 - [ ] M8 JSON diagnostic + audit logging
 - [ ] M9 k6 benchmarks with measured numbers
 - [ ] M10 Release v0.1.0

@@ -9,16 +9,19 @@ never imports the Docker SDK: Docker knowledge stays in the executor.
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import anyio.to_thread
 from fastapi import FastAPI, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.requests import Request
+from starlette.responses import Response
 
 from sandbox_runner import __version__
 from sandbox_runner.config import Settings
@@ -28,6 +31,18 @@ from sandbox_runner.models import ExecuteRequest, ExecuteResult, TerminationReas
 logger = logging.getLogger(__name__)
 
 _RETRY_AFTER_S = "1"
+_STATIC_DIR = Path(__file__).parent / "static"
+
+# Playground pages: scripts/styles only from this origin, no inline script, no
+# framing. Defence in depth on top of rendering sandbox output as text only.
+_PAGE_SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 
 
 def create_app(settings: Settings, executor: Executor) -> FastAPI:
@@ -92,6 +107,22 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
         if result.termination_reason is TerminationReason.ERROR:
             return JSONResponse(status_code=503, content=result.model_dump(mode="json"))
         return result
+
+    app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
+
+    @app.middleware("http")
+    async def page_security_headers(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers.update(_PAGE_SECURITY_HEADERS)
+        return response
+
+    @app.get("/", include_in_schema=False)
+    async def playground() -> FileResponse:
+        """The browser playground."""
+        return FileResponse(_STATIC_DIR / "index.html")
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
