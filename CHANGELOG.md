@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/healthz`, `/readyz`, `/docs`; concurrency cap with 429 + Retry-After; 413 body
   limit; 503 for infrastructure errors; start-up fail-fast and leftover cleanup
   (ADR 0006).
+- GitHub Actions CI: lint (ruff, mypy strict), unit tests with 90% coverage gate,
+  adversarial suite on a real Linux kernel, pip-audit + trivy security scan.
 
 ### Fixed
 - 422 responses no longer echo submitted input (crashed on lone surrogates and
