@@ -91,7 +91,8 @@ event ([ADR 0013](docs/decisions/0013-streaming-output.md)).
 Other endpoints: `GET /healthz` (liveness), `GET /readyz` (Docker reachable and image
 present), `GET /metrics` (Prometheus; [ADR 0012](docs/decisions/0012-prometheus-metrics.md)), `GET /` (playground), `GET /docs` (OpenAPI).
 
-Configuration (environment variables): `SANDBOX_IMAGE`, `SECCOMP_PROFILE`,
+Configuration (environment variables): `SANDBOX_IMAGE`, `SANDBOX_RUNTIME` (unset = runc;
+`runsc` = gVisor, ADR 0014), `SECCOMP_PROFILE`,
 `MAX_CONCURRENCY` (default 4), `QUEUE_TIMEOUT_S` (0.5), `MAX_REQUEST_BYTES` (128 KiB),
 `LOG_LEVEL` (INFO), `LOG_RAW_CODE` (false), `API_KEYS` (`client_id:key,...`; unset =
 auth off), `PER_CLIENT_CONCURRENCY` (2), `RATE_LIMIT_PER_MINUTE` (60), `RATE_LIMIT_BURST` (10).
@@ -198,8 +199,9 @@ Run them yourself: `loadtest/run_bench.sh cold 4` (scenarios: `cold`, `ramp`, `h
 
 - **Shared kernel.** Containers share the host kernel; a kernel exploit could escape.
   Seccomp, no capabilities and an unprivileged user shrink that surface but do not
-  remove it. Stronger isolation: **gVisor** (`runsc`), **Kata Containers** or
-  **Firecracker** microVMs (future work).
+  remove it. v2 adds optional **gVisor** (`SANDBOX_RUNTIME=runsc`), a user-space kernel
+  in between ([ADR 0014](docs/decisions/0014-gvisor-runtime.md)); **Kata Containers** or
+  **Firecracker** microVMs remain future work.
 - **Capacity exhaustion** (fixed in v2 for a single client). One attacker key with
   15 parallel users used to lock out 66% of honest requests; with per-client fair
   share it is 0% ([ADR 0011](docs/decisions/0011-authentication-and-fair-share.md)).
@@ -261,7 +263,9 @@ uv run pytest -m docker          # adversarial suite against real Docker
 - [x] v2: API-key authentication and per-client rate limiting / fair share
 - [x] v2: Prometheus `/metrics`
 - [x] v2: streaming output (SSE)
-- [ ] v2: pre-warmed container pool; gVisor / Firecracker isolation
+- [x] v2: optional gVisor runtime (`SANDBOX_RUNTIME=runsc`)
+- [ ] v2: pre-warmed container pool
+- [ ] Firecracker / Kata microVM isolation
 
 ## License
 

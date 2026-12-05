@@ -110,3 +110,9 @@ def test_bad_api_key_spec_fails_fast() -> None:
 def test_settings_repr_never_contains_keys() -> None:
     key = "s" * 32
     assert key not in repr(Settings.from_env({"API_KEYS": f"alice:{key}"}))
+
+
+def test_sandbox_runtime_from_env() -> None:
+    assert Settings().sandbox_runtime is None
+    assert Settings.from_env({"SANDBOX_RUNTIME": "runsc"}).sandbox_runtime == "runsc"
+    assert Settings.from_env({"SANDBOX_RUNTIME": ""}).sandbox_runtime is None

@@ -47,6 +47,9 @@ class Settings:
     """Process-wide settings, read from environment variables (Twelve-Factor)."""
 
     sandbox_image: str = "sandbox-runner/python:0.1.0"
+    # OCI runtime for sandboxes; None = Docker's default (runc). "runsc" = gVisor,
+    # a user-space kernel between the code and the host kernel (ADR 0014).
+    sandbox_runtime: str | None = None
     seccomp_profile: Path = _DEFAULT_SECCOMP
     max_concurrency: int = 4  # simultaneous containers; tune from k6 results (Phase 9)
     queue_timeout_s: float = 0.5  # wait this long for a free slot, then HTTP 429
@@ -84,6 +87,7 @@ class Settings:
         try:
             return cls(
                 sandbox_image=_get("SANDBOX_IMAGE", defaults.sandbox_image),
+                sandbox_runtime=_get("SANDBOX_RUNTIME", "") or None,
                 seccomp_profile=Path(_get("SECCOMP_PROFILE", str(defaults.seccomp_profile))),
                 max_concurrency=int(_get("MAX_CONCURRENCY", str(defaults.max_concurrency))),
                 queue_timeout_s=float(_get("QUEUE_TIMEOUT_S", str(defaults.queue_timeout_s))),

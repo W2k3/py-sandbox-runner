@@ -55,6 +55,39 @@ jobs:
         if: always()
         run: test -z "$(docker ps -aq --filter label=app=sandbox-runner)"
 
+  adversarial-gvisor:
+    # Same hostile suite with gVisor (runsc) as the OCI runtime: SANDBOX_RUNTIME=runsc.
+    # Non-blocking while gVisor differences are catalogued (ADR 0014).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    env:
+      SANDBOX_RUNTIME: runsc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync
+      - name: Install gVisor (checksum verified)
+        run: |
+          set -euo pipefail
+          url="https://storage.googleapis.com/gvisor/releases/release/latest/$(uname -m)"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$url/runsc" -O "$url/runsc.sha512"
+          sha512sum -c runsc.sha512
+          chmod a+rx runsc && sudo mv runsc /usr/local/bin/
+          # --oci-seccomp: enforce the container's seccomp profile inside gVisor too.
+          sudo /usr/local/bin/runsc install -- --oci-seccomp
+          sudo systemctl reload docker
+          runsc --version
+          docker info --format '{{json .Runtimes}}'
+      - name: Build sandbox image
+        run: docker build -t sandbox-runner/python:0.1.0 sandbox-image/
+      - name: Adversarial suite under gVisor
+        run: uv run pytest tests/adversarial -m docker -v -rf
+      - name: No containers left behind
+        if: always()
+        run: test -z "$(docker ps -aq --filter label=app=sandbox-runner)"
+
   security:
     # Informational: not a required check, so an upstream CVE cannot block merges.
     runs-on: ubuntu-latest
