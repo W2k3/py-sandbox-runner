@@ -3,6 +3,7 @@
 import logging
 import threading
 from collections.abc import Iterator
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -489,3 +490,78 @@ def test_each_app_has_its_own_registry(executor: mock.MagicMock) -> None:
     with TestClient(create_app(Settings(), executor)) as two:
         runs = 'sandbox_runs_total{language="python",termination_reason="completed"}'
         assert metric(two, runs) is None
+
+
+# ------------------------------------------------------------- v2: streaming (SSE)
+
+
+def sse_events(body: str) -> list[tuple[str, dict[str, object]]]:
+    import json
+
+    events = []
+    for block in body.strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines())
+        events.append((fields["event"], json.loads(fields["data"])))
+    return events
+
+
+def streaming_executor(executor: mock.MagicMock) -> None:
+    def run(request: ExecuteRequest, *, on_output: Any) -> ExecuteResult:
+        on_output("stdout", "4")
+        on_output("stdout", "5\n")
+        on_output("stderr", "warn\n")
+        return make_result()
+
+    executor.execute.side_effect = run
+
+
+def test_stream_sends_output_events_then_result(
+    client: TestClient, executor: mock.MagicMock
+) -> None:
+    streaming_executor(executor)
+    response = client.post("/v1/execute/stream", json=HELLO)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-cache"
+    events = sse_events(response.text)
+    assert events[:3] == [
+        ("stdout", {"text": "4"}),
+        ("stdout", {"text": "5\n"}),
+        ("stderr", {"text": "warn\n"}),
+    ]
+    assert events[-1] == ("result", make_result().model_dump(mode="json"))
+
+
+def test_stream_requires_auth_and_respects_limits_before_streaming(
+    auth_client: TestClient, executor: mock.MagicMock
+) -> None:
+    assert auth_client.post("/v1/execute/stream", json=HELLO).status_code == 401
+    executor.execute.assert_not_called()
+
+
+def test_stream_returns_429_status_when_client_is_over_its_limit(executor: mock.MagicMock) -> None:
+    streaming_executor(executor)
+    settings = Settings(rate_limit_per_minute=1, rate_limit_burst=1)
+    with TestClient(create_app(settings, executor)) as c:
+        assert c.post("/v1/execute/stream", json=HELLO).status_code == 200
+        assert c.post("/v1/execute/stream", json=HELLO).status_code == 429
+
+
+def test_stream_run_is_audited_and_counted(
+    client: TestClient, executor: mock.MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    streaming_executor(executor)
+    with caplog.at_level(logging.INFO, logger="sandbox_runner.audit"):
+        client.post("/v1/execute/stream", json=HELLO)
+    assert len(audit_records(caplog)) == 1
+    runs = 'sandbox_runs_total{language="python",termination_reason="completed"}'
+    assert metric(client, runs) == 1.0
+    assert metric(client, "sandbox_slots_in_use") == 0.0
+
+
+def test_stream_validation_error_is_422(client: TestClient) -> None:
+    assert client.post("/v1/execute/stream", json={"language": "ruby"}).status_code == 422
+
+
+def test_stream_endpoint_is_documented(client: TestClient) -> None:
+    assert "/v1/execute/stream" in client.get("/openapi.json").json()["paths"]

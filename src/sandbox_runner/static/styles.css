@@ -30,6 +30,7 @@ button.primary { background: var(--accent); color: #fff; border-color: var(--acc
 button:disabled { opacity: .6; cursor: progress; }
 .explain { min-height: 2.6em; margin: 4px 0 10px; color: var(--muted); font-size: .9rem; }
 .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.check { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: .9rem; white-space: nowrap; }
 #apikey { font: inherit; flex: 1; min-width: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 textarea, pre.out { width: 100%; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -46,6 +47,7 @@ dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; font-weight: 600; }
   background: color-mix(in srgb, var(--neutral) 15%, transparent); color: var(--neutral); }
 .badge.completed { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
 .badge.timeout { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.badge.running { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
 .badge.oom_killed { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
 .trunc { font-size: .75rem; color: var(--warn); font-weight: 600; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; }

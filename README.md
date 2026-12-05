@@ -84,6 +84,10 @@ Content-Type: application/json
 | 429 | over your per-client share or rate limit, or all slots busy; retry after `Retry-After` |
 | 503 | `termination_reason = error`: Docker or the image is unavailable |
 
+**Live output:** `POST /v1/execute/stream` takes the same body and returns Server-Sent
+Events: `stdout` / `stderr` events (`{"text": ...}`) as output arrives, then one `result`
+event ([ADR 0013](docs/decisions/0013-streaming-output.md)).
+
 Other endpoints: `GET /healthz` (liveness), `GET /readyz` (Docker reachable and image
 present), `GET /metrics` (Prometheus; [ADR 0012](docs/decisions/0012-prometheus-metrics.md)), `GET /` (playground), `GET /docs` (OpenAPI).
 
@@ -256,7 +260,7 @@ uv run pytest -m docker          # adversarial suite against real Docker
 - [x] M10 Release v0.1.0
 - [x] v2: API-key authentication and per-client rate limiting / fair share
 - [x] v2: Prometheus `/metrics`
-- [ ] v2: streaming output (SSE)
+- [x] v2: streaming output (SSE)
 - [ ] v2: pre-warmed container pool; gVisor / Firecracker isolation
 
 ## License

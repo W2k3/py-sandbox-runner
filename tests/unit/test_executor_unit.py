@@ -25,12 +25,20 @@ def set_output(
     marker = f"\n{telemetry.PEAK_MARKER}{'' if peak is None else peak}\n".encode()
     streams = {True: stdout, False: stderr + marker}
 
-    def logs(*, stdout: bool, stderr: bool, stream: bool = False, tail: int | None = None) -> Any:
+    def logs(
+        *,
+        stdout: bool,
+        stderr: bool,
+        stream: bool = False,
+        tail: int | None = None,
+        follow: bool = False,
+    ) -> Any:
         data = streams[stdout]
         if tail is not None:
             return data.splitlines(keepends=True)[-tail]
         if stream:
-            return iter([data[i : i + 1000] for i in range(0, len(data), 1000)])
+            size = 7 if follow else 1000  # follow: small chunks, like live output
+            return iter([data[i : i + size] for i in range(0, len(data), size)])
         return data
 
     container.logs.side_effect = logs
@@ -361,3 +369,69 @@ def test_from_env_builds_client_from_environment() -> None:
         executor = Executor.from_env(Settings())
     from_env.assert_called_once_with()
     assert executor._client is from_env.return_value
+
+
+# ------------------------------------------------------------- v2: streaming
+
+
+def collect(executor: Executor, **kwargs: Any) -> tuple[list[tuple[str, str]], Any]:
+    chunks: list[tuple[str, str]] = []
+    result = executor.execute(
+        PY_REQUEST, on_output=lambda stream, text: chunks.append((stream, text)), **kwargs
+    )
+    return chunks, result
+
+
+def joined(chunks: list[tuple[str, str]], stream: str) -> str:
+    return "".join(text for s, text in chunks if s == stream)
+
+
+def test_streaming_delivers_stdout_and_stderr(
+    executor: Executor, container: mock.MagicMock
+) -> None:
+    set_output(container, stdout=b"hello world\n", stderr=b"a warning\n", peak=42)
+    chunks, result = collect(executor)
+    assert joined(chunks, "stdout") == "hello world\n"
+    assert joined(chunks, "stderr") == "a warning\n" == result.stderr  # same as non-streamed
+    assert len([c for c in chunks if c[0] == "stdout"]) > 1  # arrived in pieces
+    assert result.stdout == "hello world\n" and result.memory_peak_bytes == 42
+
+
+def test_streamed_stderr_never_contains_the_marker(
+    executor: Executor, container: mock.MagicMock
+) -> None:
+    set_output(container, stderr=b"x" * 50, peak=123456)
+    chunks, _ = collect(executor)
+    assert telemetry.PEAK_MARKER not in joined(chunks, "stderr")
+    assert joined(chunks, "stderr") == "x" * 50
+
+
+def test_streaming_respects_the_output_cap(executor: Executor, container: mock.MagicMock) -> None:
+    set_output(container, stdout=b"y" * 500)
+    chunks, result = collect(executor, limits=SandboxLimits(max_output_bytes=100))
+    assert joined(chunks, "stdout") == "y" * 100
+    assert result.stdout_truncated
+
+
+def test_streaming_uses_follow_logs(executor: Executor, container: mock.MagicMock) -> None:
+    collect(executor)
+    follow_calls = [c for c in container.logs.call_args_list if c.kwargs.get("follow")]
+    assert {c.kwargs["stdout"] for c in follow_calls} == {True, False}
+
+
+def test_callback_error_does_not_break_the_run(
+    executor: Executor, container: mock.MagicMock
+) -> None:
+    def broken(stream: str, text: str) -> None:
+        raise RuntimeError("client went away")
+
+    result = executor.execute(PY_REQUEST, on_output=broken)
+    assert result.termination_reason is TerminationReason.COMPLETED
+    container.remove.assert_called_once_with(force=True)
+
+
+def test_without_callback_no_follow_streams_are_opened(
+    executor: Executor, container: mock.MagicMock
+) -> None:
+    executor.execute(PY_REQUEST)
+    assert not any(c.kwargs.get("follow") for c in container.logs.call_args_list)
