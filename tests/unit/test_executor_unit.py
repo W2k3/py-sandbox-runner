@@ -226,7 +226,7 @@ def test_docker_log_file_size_is_capped(executor: Executor, client: mock.MagicMo
     executor.execute(PY_REQUEST)
     log_config = run_kwargs(client)["log_config"]
     assert log_config["Type"] == "json-file"
-    assert log_config["Config"] == {"max-size": "4m", "max-file": "1"}
+    assert log_config["Config"] == {"max-size": "4m", "max-file": "2"}
 
 
 def test_memory_peak_is_parsed_and_marker_hidden(
@@ -435,3 +435,27 @@ def test_without_callback_no_follow_streams_are_opened(
 ) -> None:
     executor.execute(PY_REQUEST)
     assert not any(c.kwargs.get("follow") for c in container.logs.call_args_list)
+
+
+# ------------------------------------------------------------- v2: container runtime
+
+
+def test_default_runtime_is_dockers_default(executor: Executor, client: mock.MagicMock) -> None:
+    executor.execute(PY_REQUEST)
+    assert "runtime" not in run_kwargs(client)
+
+
+def test_configured_runtime_is_passed_to_docker(client: mock.MagicMock) -> None:
+    Executor(client, Settings(sandbox_runtime="runsc")).execute(PY_REQUEST)
+    assert run_kwargs(client)["runtime"] == "runsc"
+
+
+def test_not_ready_when_runtime_is_not_installed(client: mock.MagicMock) -> None:
+    client.info.return_value = {"Runtimes": {"runc": {}}}
+    with pytest.raises(SandboxUnavailableError, match="runtime 'runsc'"):
+        Executor(client, Settings(sandbox_runtime="runsc")).check_ready()
+
+
+def test_ready_when_runtime_is_installed(client: mock.MagicMock) -> None:
+    client.info.return_value = {"Runtimes": {"runc": {}, "runsc": {}}}
+    Executor(client, Settings(sandbox_runtime="runsc")).check_ready()

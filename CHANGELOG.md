@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rejections, auth failures, slot gauges; per-app registry, no client labels (ADR 0012).
 - Live output: `POST /v1/execute/stream` (Server-Sent Events) and a Stream toggle
   in the playground; memory-peak marker filtered at any chunk boundary (ADR 0013).
+- Optional gVisor isolation: `SANDBOX_RUNTIME=runsc`; readiness fails if the runtime
+  is not installed; CI job runs the adversarial suite under gVisor (ADR 0014).
+
+### Fixed
+- An output flood killed right after Docker rotated its log could return less than
+  the 64 KiB cap with `stdout_truncated=false`; the log now keeps one rotated file
+  (`max-file=2`, ADR 0005).
 
 ## [0.1.0] - 2026-12-05
 

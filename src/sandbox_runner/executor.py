@@ -130,6 +130,14 @@ class Executor:
             self._client.ping()
         except errors.DockerException as exc:
             raise SandboxUnavailableError(f"Docker daemon not reachable: {exc}") from exc
+        runtime = self._settings.sandbox_runtime
+        if runtime is not None:
+            installed = self._client.info().get("Runtimes", {})
+            if runtime not in installed:
+                raise SandboxUnavailableError(
+                    f"container runtime {runtime!r} is not installed in Docker "
+                    f"(available: {sorted(installed)}); see ADR 0014"
+                )
         image = self._settings.sandbox_image
         try:
             self._client.images.get(image)
@@ -160,7 +168,7 @@ class Executor:
         self, request: ExecuteRequest, limits: SandboxLimits, run_id: str
     ) -> dict[str, Any]:
         """Every isolation control, in one explicit place (see the threat model)."""
-        return {
+        kwargs: dict[str, Any] = {
             "image": self._settings.sandbox_image,
             "command": telemetry.with_memory_probe(_build_command(request.language, request.code)),
             # network: no interfaces except loopback -> no exfiltration, no LAN scans
@@ -180,11 +188,14 @@ class Executor:
             "security_opt": ["no-new-privileges", f"seccomp={self._seccomp}"],
             # output flooding: bound what the Docker daemon stores on disk per run
             "log_config": LogConfig(
-                type="json-file", config={"max-size": limits.log_max_size, "max-file": "1"}
+                type="json-file", config={"max-size": limits.log_max_size, "max-file": "2"}
             ),
             "labels": {"app": APP_LABEL, "run_id": run_id},
             "detach": True,
         }
+        if self._settings.sandbox_runtime is not None:
+            kwargs["runtime"] = self._settings.sandbox_runtime  # e.g. gVisor's runsc
+        return kwargs
 
     def _wait(self, container: Container, limits: SandboxLimits, outcome: _Outcome) -> None:
         """Wait up to the deadline; on expiry kill the container and record a timeout."""

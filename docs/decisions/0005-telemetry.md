@@ -31,6 +31,10 @@ end-to-end latency (Phase 9).
 - Logs are **streamed** and reading stops at the cap, so the executor's memory is
   bounded no matter how much the code prints.
 - Docker's own log file is capped per container (`json-file`, `max-size=4m`,
-  `max-file=1`) so a flood cannot fill the host disk. Trade-off: if a run prints
-  more than 4 MiB, the daemon rotates and the returned head is from the last 4 MiB.
+  `max-file=2`, so at most 8 MiB) so a flood cannot fill the host disk. Trade-off:
+  if a run prints more than 4 MiB, the daemon rotates and the returned head starts
+  at a rotation point. v2 fix: with `max-file=1` a kill just after a rotation left
+  a nearly empty file, so a flood could return less than the cap with
+  `stdout_truncated=false` (a flaky `test_output_flood_is_contained`). Keeping one
+  rotated file guarantees at least 4 MiB is readable.
 - A multi-byte UTF-8 character cut by the cap is dropped; invalid bytes become U+FFFD.
