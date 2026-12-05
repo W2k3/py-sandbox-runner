@@ -8,6 +8,7 @@ from unittest import mock
 import pytest
 from fastapi.testclient import TestClient
 
+from sandbox_runner.access import ApiKeys
 from sandbox_runner.api import create_app
 from sandbox_runner.config import Settings
 from sandbox_runner.executor import Executor, SandboxUnavailableError
@@ -256,6 +257,7 @@ def test_each_run_writes_one_audit_record_with_code_hash(
         "exit_code": 0,
         "duration_ms": 412,
         "memory_peak_bytes": 9_437_184,
+        "client_id": "ip:testclient",
         "client_ip": "testclient",
     }
 
@@ -298,3 +300,127 @@ def test_rejected_request_is_logged_not_audited(
     release.set()
     worker.join(5)
     assert any("capacity" in r.getMessage() for r in caplog.records if r.levelname == "WARNING")
+
+
+# ------------------------------------------------------------- v2: auth and fair share
+
+KEY_ALICE = "alice-" + "a" * 26
+KEY_MALLORY = "mallory-" + "m" * 24
+
+
+@pytest.fixture
+def auth_settings() -> Settings:
+    return Settings(
+        max_concurrency=4,
+        queue_timeout_s=0.05,
+        api_keys=ApiKeys.parse(f"alice:{KEY_ALICE},mallory:{KEY_MALLORY}"),
+        per_client_concurrency=1,
+    )
+
+
+@pytest.fixture
+def auth_client(auth_settings: Settings, executor: mock.MagicMock) -> Iterator[TestClient]:
+    with TestClient(create_app(auth_settings, executor)) as c:
+        yield c
+
+
+def bearer(key: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {key}"}
+
+
+def test_missing_key_is_401(auth_client: TestClient, executor: mock.MagicMock) -> None:
+    response = auth_client.post("/v1/execute", json=HELLO)
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+    executor.execute.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Authorization": "Bearer wrong-key-wrong-key-wrong-key"},
+        {"Authorization": f"Basic {KEY_ALICE}"},
+        {"Authorization": KEY_ALICE},
+    ],
+)
+def test_wrong_key_or_scheme_is_401(auth_client: TestClient, headers: dict[str, str]) -> None:
+    assert auth_client.post("/v1/execute", json=HELLO, headers=headers).status_code == 401
+
+
+def test_auth_is_checked_before_validation(auth_client: TestClient) -> None:
+    response = auth_client.post("/v1/execute", json={"language": "cobol"})
+    assert response.status_code == 401
+
+
+def test_valid_key_runs_code(auth_client: TestClient) -> None:
+    response = auth_client.post("/v1/execute", json=HELLO, headers=bearer(KEY_ALICE))
+    assert response.status_code == 200
+
+
+def test_audit_record_names_the_client(
+    auth_client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO, logger="sandbox_runner.audit"):
+        auth_client.post("/v1/execute", json=HELLO, headers=bearer(KEY_ALICE))
+    (record,) = audit_records(caplog)
+    assert record["client_id"] == "alice"
+
+
+def test_health_docs_and_playground_need_no_key(auth_client: TestClient) -> None:
+    for path in ("/healthz", "/readyz", "/", "/docs", "/openapi.json"):
+        assert auth_client.get(path).status_code == 200, path
+
+
+def test_attacker_at_its_share_does_not_block_another_client(
+    auth_client: TestClient, executor: mock.MagicMock
+) -> None:
+    entered, release = threading.Event(), threading.Event()
+
+    def slow(request: ExecuteRequest) -> ExecuteResult:
+        entered.set()
+        release.wait(5)
+        return make_result()
+
+    executor.execute.side_effect = slow
+    worker = threading.Thread(
+        target=lambda: auth_client.post("/v1/execute", json=HELLO, headers=bearer(KEY_MALLORY))
+    )
+    worker.start()
+    assert entered.wait(5)
+
+    second = auth_client.post("/v1/execute", json=HELLO, headers=bearer(KEY_MALLORY))
+    assert second.status_code == 429
+    assert "client concurrency" in second.json()["detail"]
+
+    executor.execute.side_effect = None
+    executor.execute.return_value = make_result()
+    assert auth_client.post("/v1/execute", json=HELLO, headers=bearer(KEY_ALICE)).status_code == 200
+    release.set()
+    worker.join(5)
+
+
+def test_client_rate_limit_returns_429_with_retry_after(executor: mock.MagicMock) -> None:
+    settings = Settings(rate_limit_per_minute=1, rate_limit_burst=2)
+    with TestClient(create_app(settings, executor)) as c:
+        assert [c.post("/v1/execute", json=HELLO).status_code for _ in range(3)] == [200, 200, 429]
+        limited = c.post("/v1/execute", json=HELLO)
+    assert "rate limit" in limited.json()["detail"]
+    assert int(limited.headers["retry-after"]) > 1
+
+
+def test_client_slot_released_after_executor_error(
+    auth_client: TestClient, executor: mock.MagicMock
+) -> None:
+    executor.execute.side_effect = [RuntimeError("bug"), make_result()]
+    with pytest.raises(RuntimeError):
+        auth_client.post("/v1/execute", json=HELLO, headers=bearer(KEY_ALICE))
+    assert auth_client.post("/v1/execute", json=HELLO, headers=bearer(KEY_ALICE)).status_code == 200
+
+
+def test_without_keys_clients_are_identified_by_ip(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO, logger="sandbox_runner.audit"):
+        client.post("/v1/execute", json=HELLO)
+    (record,) = audit_records(caplog)
+    assert record["client_id"] == "ip:testclient"

@@ -6,8 +6,10 @@ Both are frozen dataclasses so nothing can loosen a limit after start-up
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+from sandbox_runner.access import ApiKeys
 
 # Shipped inside the package so a wheel install works without the source tree.
 _DEFAULT_SECCOMP = Path(__file__).resolve().parent / "seccomp.json"
@@ -51,6 +53,11 @@ class Settings:
     max_request_bytes: int = 128 * 1024  # HTTP body cap, checked before JSON parsing
     log_level: str = "INFO"
     log_raw_code: bool = False  # debug only: audit log stores a hash by default
+    # v2 access control (ADR 0011). No keys = auth off (local dev), clients by IP.
+    api_keys: ApiKeys = field(default_factory=ApiKeys)
+    per_client_concurrency: int = 2  # runs in flight per client: no one fills every slot
+    rate_limit_per_minute: int = 60  # per client, token bucket
+    rate_limit_burst: int = 10
 
     def __post_init__(self) -> None:
         """Reject settings that could never work."""
@@ -58,6 +65,8 @@ class Settings:
             raise ValueError("max_concurrency must be >= 1")
         if self.queue_timeout_s < 0:
             raise ValueError("queue_timeout_s must be >= 0")
+        if min(self.per_client_concurrency, self.rate_limit_per_minute, self.rate_limit_burst) < 1:
+            raise ValueError("per-client limits must be >= 1")
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
@@ -81,6 +90,14 @@ class Settings:
                 max_request_bytes=int(_get("MAX_REQUEST_BYTES", str(defaults.max_request_bytes))),
                 log_level=_get("LOG_LEVEL", defaults.log_level).upper(),
                 log_raw_code=_get("LOG_RAW_CODE", "false").lower() in {"1", "true", "yes"},
+                api_keys=ApiKeys.parse(_get("API_KEYS", "")),
+                per_client_concurrency=int(
+                    _get("PER_CLIENT_CONCURRENCY", str(defaults.per_client_concurrency))
+                ),
+                rate_limit_per_minute=int(
+                    _get("RATE_LIMIT_PER_MINUTE", str(defaults.rate_limit_per_minute))
+                ),
+                rate_limit_burst=int(_get("RATE_LIMIT_BURST", str(defaults.rate_limit_burst))),
             )
         except ValueError as exc:
             raise ValueError(f"invalid environment configuration: {exc}") from exc

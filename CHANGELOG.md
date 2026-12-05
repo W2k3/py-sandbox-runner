@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- API-key authentication (`API_KEYS`, `Authorization: Bearer`), 401 before
+  validation; keys stored as SHA-256 digests, constant-time comparison.
+- Per-client fair share (`PER_CLIENT_CONCURRENCY`, default 2) and token-bucket
+  rate limit (`RATE_LIMIT_PER_MINUTE` 60, `RATE_LIMIT_BURST` 10), 429 + Retry-After.
+  Honest clients refused under attack: 66% → 0% (ADR 0011).
+- `client_id` in audit and rejection logs; API key field in the playground.
+- k6 `fair` scenario (one attacker key vs five honest keys).
+
 ## [0.1.0] - 2026-12-05
 
 First release.

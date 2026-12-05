@@ -145,9 +145,12 @@ async function run() {
   button.disabled = true;
   $("status").textContent = "Running in a fresh container…";
   try {
+    const headers = { "Content-Type": "application/json" };
+    const key = $("apikey").value.trim();
+    if (key) headers.Authorization = `Bearer ${key}`;
     const response = await fetch("/v1/execute", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ language: $("language").value, code }),
     });
     const body = await response.json();
@@ -157,8 +160,11 @@ async function run() {
       const stoppedBy = preset && preset.control !== "—"
         ? preset.control : REASON_CONTROL[body.termination_reason];
       addLogRow(preset ? preset.label : "Custom code", body, stoppedBy);
+    } else if (response.status === 401) {
+      $("status").textContent = "This server requires an API key: enter it above.";
     } else if (response.status === 429) {
-      $("status").textContent = "All sandbox slots are busy. Try again in a second.";
+      const wait = response.headers.get("Retry-After") || "1";
+      $("status").textContent = `Busy or over your limit (${body.detail}). Retry in ${wait} s.`;
     } else {
       const detail = Array.isArray(body.detail)
         ? body.detail.map((d) => d.msg).join("; ") : body.detail;
@@ -182,6 +188,9 @@ document.addEventListener("DOMContentLoaded", () => {
     button.addEventListener("click", () => loadPreset(preset));
     container.append(button);
   }
+  // Kept for this tab only; never in localStorage or the URL.
+  $("apikey").value = sessionStorage.getItem("apikey") || "";
+  $("apikey").addEventListener("change", () => sessionStorage.setItem("apikey", $("apikey").value.trim()));
   $("run").addEventListener("click", run);
   $("code").addEventListener("input", () => {
     if (activePreset && $("code").value !== activePreset.code) {
