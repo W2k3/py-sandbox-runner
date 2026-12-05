@@ -32,5 +32,5 @@ TODO
 - [ ] M6 CI on GitHub Actions
 - [x] M7 Web playground
 - [x] M8 JSON diagnostic + audit logging
-- [ ] M9 k6 benchmarks with measured numbers
+- [x] M9 k6 benchmarks with measured numbers
 - [ ] M10 Release v0.1.0
