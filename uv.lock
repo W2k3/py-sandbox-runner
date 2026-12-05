@@ -827,6 +827,7 @@ dependencies = [
     { name = "docker" },
     { name = "fastapi" },
     { name = "pydantic" },
+    { name = "requests" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -847,6 +848,7 @@ requires-dist = [
     { name = "docker", specifier = ">=7.1,<8" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "pydantic", specifier = ">=2.7,<3" },
+    { name = "requests", specifier = ">=2.32,<3" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30,<1" },
 ]
 

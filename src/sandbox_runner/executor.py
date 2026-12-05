@@ -1,0 +1,154 @@
+"""Run one untrusted snippet in a single-use Docker container.
+
+Knows nothing about HTTP: the API layer calls ``Executor.execute`` (one-way imports,
+Ch 4 "Structure Is Key").
+"""
+
+import logging
+import time
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any
+
+import requests.exceptions
+from docker import DockerClient, errors
+from docker.models.containers import Container
+
+from sandbox_runner.config import DEFAULT_LIMITS, SandboxLimits, Settings
+from sandbox_runner.models import ExecuteRequest, ExecuteResult, Language, TerminationReason
+
+logger = logging.getLogger(__name__)
+
+APP_LABEL = "sandbox-runner"
+
+
+@dataclass
+class _Outcome:
+    """Mutable scratchpad filled in step by step, turned into one ExecuteResult at the end."""
+
+    reason: TerminationReason = TerminationReason.ERROR
+    exit_code: int | None = None
+    stdout: str = ""
+    stderr: str = ""
+    duration_ms: int = 0
+
+
+class Executor:
+    """Runs ``ExecuteRequest`` objects in hardened, ephemeral containers.
+
+    The Docker client is injected so unit tests can pass a mock (ADR 0003).
+    """
+
+    def __init__(
+        self,
+        client: DockerClient,
+        settings: Settings,
+        limits: SandboxLimits = DEFAULT_LIMITS,
+    ) -> None:
+        self._client = client
+        self._settings = settings
+        self._limits = limits
+
+    def execute(
+        self, request: ExecuteRequest, *, limits: SandboxLimits | None = None
+    ) -> ExecuteResult:
+        """Run ``request`` and return its telemetry. Never leaves a container behind.
+
+        Infrastructure failures are reported as ``TerminationReason.ERROR``;
+        unexpected exceptions (bugs) propagate after the container is removed.
+        """
+        limits = limits or self._limits
+        run_id = uuid.uuid4().hex
+        outcome = _Outcome()
+        try:
+            with _ephemeral_container(
+                self._client, **self._run_kwargs(request, limits, run_id)
+            ) as container:
+                self._wait(container, limits, outcome)
+                outcome.stdout, outcome.stderr = self._collect_logs(container)
+        except errors.DockerException as exc:
+            logger.exception("docker failure for run %s", run_id)
+            outcome.reason = TerminationReason.ERROR
+            outcome.stderr = f"sandbox infrastructure error: {type(exc).__name__}"
+
+        return ExecuteResult(
+            run_id=run_id,
+            stdout=outcome.stdout,
+            stderr=outcome.stderr,
+            exit_code=outcome.exit_code,
+            duration_ms=outcome.duration_ms,
+            memory_peak_bytes=None,
+            termination_reason=outcome.reason,
+        )
+
+    # ------------------------------------------------------------------ steps
+
+    def _run_kwargs(
+        self, request: ExecuteRequest, limits: SandboxLimits, run_id: str
+    ) -> dict[str, Any]:
+        """Every isolation control, in one explicit place."""
+        return {
+            "image": self._settings.sandbox_image,
+            "command": _build_command(request.language, request.code),
+            "network_mode": "none",
+            "labels": {"app": APP_LABEL, "run_id": run_id},
+            "detach": True,
+        }
+
+    def _wait(self, container: Container, limits: SandboxLimits, outcome: _Outcome) -> None:
+        """Wait up to the deadline; on expiry kill the container and record a timeout."""
+        started = time.perf_counter()
+        try:
+            status = container.wait(timeout=limits.timeout_s)
+            outcome.exit_code = int(status["StatusCode"])
+            outcome.reason = TerminationReason.COMPLETED
+        except (requests.exceptions.ReadTimeout, requests.exceptions.ConnectionError):
+            outcome.reason = TerminationReason.TIMEOUT
+            _kill_quietly(container)
+        outcome.duration_ms = round((time.perf_counter() - started) * 1000)
+
+    def _collect_logs(self, container: Container) -> tuple[str, str]:
+        stdout = container.logs(stdout=True, stderr=False)
+        stderr = container.logs(stdout=False, stderr=True)
+        return (
+            stdout.decode("utf-8", errors="replace"),
+            stderr.decode("utf-8", errors="replace"),
+        )
+
+
+# ---------------------------------------------------------------------- helpers
+
+
+def _build_command(language: Language, code: str) -> list[str]:
+    """Code goes in as one argv string, never through a shell on the host."""
+    if language is Language.PYTHON:
+        # -I: isolated (ignores PYTHON* env vars and user site-packages). Because -I
+        # also ignores PYTHONUNBUFFERED, pass -u so output printed before a timeout
+        # kill is not lost in Python's buffer.
+        return ["python", "-I", "-u", "-c", code]
+    return ["bash", "--noprofile", "--norc", "-c", code]
+
+
+@contextmanager
+def _ephemeral_container(client: DockerClient, **kwargs: Any) -> Iterator[Container]:
+    """Start a container and guarantee its removal (Ch 4 "Exception-safe contexts")."""
+    container = client.containers.run(**kwargs)
+    logger.debug("container started: %s", container.short_id)
+    try:
+        yield container
+    finally:
+        try:
+            container.remove(force=True)
+            logger.debug("container removed: %s", container.short_id)
+        except errors.NotFound:
+            pass
+
+
+def _kill_quietly(container: Container) -> None:
+    """Kill a container that may already have exited on its own."""
+    try:
+        container.kill()
+    except errors.APIError as exc:  # includes NotFound and 409 "not running"
+        logger.debug("kill skipped for %s: %s", container.short_id, exc)
