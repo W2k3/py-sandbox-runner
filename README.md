@@ -31,6 +31,6 @@ TODO
 - [x] M5 API: /v1/execute, health endpoints, concurrency cap (429)
 - [ ] M6 CI on GitHub Actions
 - [x] M7 Web playground
-- [ ] M8 JSON diagnostic + audit logging
+- [x] M8 JSON diagnostic + audit logging
 - [ ] M9 k6 benchmarks with measured numbers
 - [ ] M10 Release v0.1.0

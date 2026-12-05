@@ -84,7 +84,9 @@ class Executor:
                 self._check_oom(container, outcome)
                 self._collect_output(container, limits, outcome)
         except errors.DockerException as exc:
-            logger.exception("docker failure for run %s", run_id)
+            logger.exception(
+                "docker failure for run %s", run_id, extra={"fields": {"run_id": run_id}}
+            )
             outcome.reason = TerminationReason.ERROR
             outcome.stderr = f"sandbox infrastructure error: {type(exc).__name__}"
 
@@ -176,6 +178,7 @@ class Executor:
             outcome.reason = TerminationReason.COMPLETED
         except (requests.exceptions.ReadTimeout, requests.exceptions.ConnectionError):
             outcome.reason = TerminationReason.TIMEOUT
+            logger.info("deadline reached, killing container %s", container.short_id)
             _kill_quietly(container)
         outcome.duration_ms = telemetry.elapsed_ms(started)
 

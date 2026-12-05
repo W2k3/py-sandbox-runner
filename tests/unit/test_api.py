@@ -1,5 +1,6 @@
 """HTTP layer with a mocked executor: status codes, validation, concurrency cap."""
 
+import logging
 import threading
 from collections.abc import Iterator
 from unittest import mock
@@ -228,3 +229,72 @@ def test_playground_never_renders_output_as_html() -> None:
     js = (Path(sandbox_runner.__file__).parent / "static" / "app.js").read_text()
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
         assert sink not in js, f"{sink} would let sandbox output run as code"
+
+
+# ------------------------------------------------------------- audit log
+
+
+def audit_records(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
+    return [r.fields for r in caplog.records if r.name == "sandbox_runner.audit"]  # type: ignore[attr-defined]
+
+
+def test_each_run_writes_one_audit_record_with_code_hash(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    import hashlib
+
+    with caplog.at_level(logging.INFO, logger="sandbox_runner.audit"):
+        client.post("/v1/execute", json=HELLO)
+    (record,) = audit_records(caplog)
+    assert record == {
+        "event": "run",
+        "run_id": "r1",
+        "language": "python",
+        "code_sha256": hashlib.sha256(HELLO["code"].encode()).hexdigest(),
+        "code_bytes": len(HELLO["code"]),
+        "termination_reason": "completed",
+        "exit_code": 0,
+        "duration_ms": 412,
+        "memory_peak_bytes": 9_437_184,
+        "client_ip": "testclient",
+    }
+
+
+def test_audit_record_never_contains_raw_code_by_default(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG):
+        client.post("/v1/execute", json=HELLO)
+    assert all(HELLO["code"] not in str(getattr(r, "fields", "")) for r in caplog.records)
+    assert all(HELLO["code"] not in r.getMessage() for r in caplog.records)
+
+
+def test_raw_code_logged_only_when_enabled(
+    executor: mock.MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = Settings(log_raw_code=True)
+    with TestClient(create_app(settings, executor)) as c, caplog.at_level(logging.INFO):
+        c.post("/v1/execute", json=HELLO)
+    (record,) = audit_records(caplog)
+    assert record["code"] == HELLO["code"]
+
+
+def test_rejected_request_is_logged_not_audited(
+    client: TestClient, executor: mock.MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    entered, release = threading.Event(), threading.Event()
+
+    def slow(request: ExecuteRequest) -> ExecuteResult:
+        entered.set()
+        release.wait(5)
+        return make_result()
+
+    executor.execute.side_effect = slow
+    worker = threading.Thread(target=lambda: client.post("/v1/execute", json=HELLO))
+    worker.start()
+    entered.wait(5)
+    with caplog.at_level(logging.INFO):
+        assert client.post("/v1/execute", json=HELLO).status_code == 429
+    release.set()
+    worker.join(5)
+    assert any("capacity" in r.getMessage() for r in caplog.records if r.levelname == "WARNING")
