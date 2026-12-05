@@ -4,11 +4,13 @@ Knows nothing about HTTP: the API layer calls ``Executor.execute`` (one-way impo
 Ch 4 "Structure Is Key").
 """
 
+import codecs
 import json
 import logging
+import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +29,10 @@ from sandbox_runner.models import ExecuteRequest, ExecuteResult, Language, Termi
 logger = logging.getLogger(__name__)
 
 APP_LABEL = "sandbox-runner"
+_STREAM_JOIN_TIMEOUT_S = 2.0
+
+OutputCallback = Callable[[str, str], None]
+"""Receives (stream, text) as output arrives: stream is "stdout" or "stderr"."""
 _LABEL_FILTER = {"label": f"app={APP_LABEL}"}
 
 
@@ -67,9 +73,16 @@ class Executor:
         self._seccomp = _load_seccomp(settings.seccomp_profile)
 
     def execute(
-        self, request: ExecuteRequest, *, limits: SandboxLimits | None = None
+        self,
+        request: ExecuteRequest,
+        *,
+        limits: SandboxLimits | None = None,
+        on_output: OutputCallback | None = None,
     ) -> ExecuteResult:
         """Run ``request`` and return its telemetry. Never leaves a container behind.
+
+        With ``on_output``, output is also delivered live (capped, memory-peak marker
+        removed) from reader threads while the code runs.
 
         Infrastructure failures are reported as ``TerminationReason.ERROR``;
         unexpected exceptions (bugs) propagate after the container is removed.
@@ -81,7 +94,10 @@ class Executor:
             with _ephemeral_container(
                 self._client, **self._run_kwargs(request, limits, run_id)
             ) as container:
+                readers = _start_streaming(container, limits, on_output) if on_output else []
                 self._wait(container, limits, outcome)
+                for reader in readers:  # logs end when the container stops
+                    reader.join(_STREAM_JOIN_TIMEOUT_S)
                 self._check_oom(container, outcome)
                 self._collect_output(container, limits, outcome)
         except errors.DockerException as exc:
@@ -218,6 +234,57 @@ class Executor:
 
 
 # ---------------------------------------------------------------------- helpers
+
+
+def _start_streaming(
+    container: Container, limits: SandboxLimits, on_output: OutputCallback
+) -> list[threading.Thread]:
+    """Follow stdout and stderr in daemon threads, calling ``on_output`` per chunk.
+
+    Follows the *logs* rather than attaching: logs include everything printed so far
+    and still work if the container has already exited (fast runs).
+    """
+    readers = [
+        threading.Thread(
+            target=_pump,
+            args=(container, name, limits, on_output),
+            daemon=True,
+            name=f"sandbox-{name}-{container.short_id}",
+        )
+        for name in ("stdout", "stderr")
+    ]
+    for reader in readers:
+        reader.start()
+    return readers
+
+
+def _pump(
+    container: Container, name: str, limits: SandboxLimits, on_output: OutputCallback
+) -> None:
+    """Copy one stream to ``on_output``: UTF-8 safe, capped, marker stripped."""
+    is_stdout = name == "stdout"
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    marker = None if is_stdout else telemetry.MarkerFilter()
+    budget = limits.max_output_bytes
+
+    def emit(text: str) -> None:
+        nonlocal budget
+        data = text.encode("utf-8")[:budget]
+        if data:
+            budget -= len(data)
+            on_output(name, data.decode("utf-8", errors="ignore"))
+
+    try:
+        stream = container.logs(stdout=is_stdout, stderr=not is_stdout, stream=True, follow=True)
+        for chunk in stream:
+            text = decoder.decode(chunk)
+            emit(marker.feed(text) if marker else text)
+            if budget <= 0 and is_stdout:
+                break
+        tail = decoder.decode(b"", final=True)
+        emit(marker.feed(tail) + marker.finish()[0] if marker else tail)
+    except Exception:
+        logger.debug("output streaming stopped for %s", container.short_id, exc_info=True)
 
 
 def _build_command(language: Language, code: str) -> list[str]:

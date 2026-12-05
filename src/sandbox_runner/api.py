@@ -8,7 +8,9 @@ never imports the Docker SDK: Docker knowledge stays in the executor.
 """
 
 import asyncio
+import functools
 import hashlib
+import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -19,7 +21,7 @@ import anyio.to_thread
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import Request
 from starlette.responses import Response
@@ -27,7 +29,7 @@ from starlette.responses import Response
 from sandbox_runner import __version__
 from sandbox_runner.access import ClientLimiter
 from sandbox_runner.config import Settings
-from sandbox_runner.executor import Executor, SandboxUnavailableError
+from sandbox_runner.executor import Executor, OutputCallback, SandboxUnavailableError
 from sandbox_runner.logging_config import configure_logging
 from sandbox_runner.metrics import CONTENT_TYPE, Metrics
 from sandbox_runner.models import ExecuteRequest, ExecuteResult, TerminationReason
@@ -112,6 +114,45 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
             )
         return client
 
+    async def admit(client_id: str, http_request: Request) -> None:
+        """Take the client's share and a global slot, or raise 429. Pair with ``run``."""
+        rejection = limiter.try_acquire(client_id)
+        if rejection is not None:
+            metrics.rejections.labels(rejection.reason).inc()
+            _reject(client_id, http_request, rejection.reason, rejection.retry_after_s)
+        try:
+            await asyncio.wait_for(slots.acquire(), timeout=settings.queue_timeout_s)
+        except TimeoutError:
+            limiter.release(client_id)
+            metrics.rejections.labels("sandbox capacity exhausted").inc()
+            _reject(client_id, http_request, "sandbox capacity exhausted", _RETRY_AFTER_S)
+        metrics.slots_in_use.inc()
+
+    async def run(
+        request: ExecuteRequest,
+        client_id: str,
+        http_request: Request,
+        on_output: OutputCallback | None = None,
+    ) -> ExecuteResult:
+        """Execute an admitted request; always gives the slot and share back."""
+        call = (
+            functools.partial(executor.execute, request, on_output=on_output)
+            if on_output
+            else functools.partial(executor.execute, request)
+        )
+        try:
+            # The Docker SDK blocks: run it in a worker thread, not the event loop.
+            result = await anyio.to_thread.run_sync(call)
+        finally:
+            slots.release()
+            metrics.slots_in_use.dec()
+            limiter.release(client_id)
+        metrics.observe_run(request.language, result)
+        _audit(request, result, client_id, _client_ip(http_request), settings.log_raw_code)
+        return result
+
+    background: set[asyncio.Task[ExecuteResult]] = set()  # strong refs to running streams
+
     @app.post(
         "/v1/execute",
         response_model=ExecuteResult,
@@ -131,30 +172,65 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
 
         A run that times out or is OOM-killed is still a 200: the sandbox worked.
         """
-        rejection = limiter.try_acquire(client_id)
-        if rejection is not None:
-            metrics.rejections.labels(rejection.reason).inc()
-            _reject(client_id, http_request, rejection.reason, rejection.retry_after_s)
-        try:
-            try:
-                await asyncio.wait_for(slots.acquire(), timeout=settings.queue_timeout_s)
-            except TimeoutError:
-                metrics.rejections.labels("sandbox capacity exhausted").inc()
-                _reject(client_id, http_request, "sandbox capacity exhausted", _RETRY_AFTER_S)
-            metrics.slots_in_use.inc()
-            try:
-                # The Docker SDK blocks: run it in a worker thread, not the event loop.
-                result = await anyio.to_thread.run_sync(executor.execute, request)
-            finally:
-                slots.release()
-                metrics.slots_in_use.dec()
-        finally:
-            limiter.release(client_id)
-        metrics.observe_run(request.language, result)
-        _audit(request, result, client_id, _client_ip(http_request), settings.log_raw_code)
+        await admit(client_id, http_request)
+        result = await run(request, client_id, http_request)
         if result.termination_reason is TerminationReason.ERROR:
             return JSONResponse(status_code=503, content=result.model_dump(mode="json"))
         return result
+
+    @app.post(
+        "/v1/execute/stream",
+        responses={
+            200: {
+                "content": {"text/event-stream": {}},
+                "description": "Server-Sent Events: `stdout`/`stderr` events with "
+                '`{"text": ...}` as output arrives, then one `result` event '
+                "(an ExecuteResult; infrastructure errors appear as "
+                '`termination_reason: "error"`).',
+            },
+            401: {"description": "Missing or invalid API key (when API_KEYS is set)"},
+            429: {"description": "Client limit or all slots busy; retry after Retry-After"},
+        },
+    )
+    async def execute_stream(
+        request: ExecuteRequest,
+        http_request: Request,
+        client_id: str = Depends(authenticate),
+    ) -> StreamingResponse:
+        """Run code and stream its output live (Server-Sent Events).
+
+        Auth and limits are decided before streaming starts, so they keep their real
+        status codes. The run belongs to a background task: if the client
+        disconnects, the run still finishes, is audited and frees its slot.
+        """
+        await admit(client_id, http_request)
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
+
+        def on_output(stream: str, text: str) -> None:  # called from reader threads
+            loop.call_soon_threadsafe(queue.put_nowait, (stream, text))
+
+        async def run_then_close() -> ExecuteResult:
+            try:
+                return await run(request, client_id, http_request, on_output)
+            finally:
+                queue.put_nowait(None)
+
+        task = asyncio.create_task(run_then_close())
+        background.add(task)
+        task.add_done_callback(background.discard)
+
+        async def events() -> AsyncIterator[str]:
+            while (item := await queue.get()) is not None:
+                yield _sse(item[0], {"text": item[1]})
+            result = await task
+            yield _sse("result", result.model_dump(mode="json"))
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 
@@ -259,3 +335,8 @@ def _audit(
     if raw:  # debug only (LOG_RAW_CODE): code may contain secrets
         fields["code"] = request.code
     audit_logger.info("run %s", result.termination_reason.value, extra={"fields": fields})
+
+
+def _sse(event: str, data: dict[str, Any]) -> str:
+    """One Server-Sent Event; JSON escapes newlines, so data is a single line."""
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"

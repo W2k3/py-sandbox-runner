@@ -138,6 +138,33 @@ function addLogRow(label, result, stoppedBy) {
   log.prepend(row);
 }
 
+// Read a Server-Sent Events response from fetch (EventSource cannot POST).
+// Output chunks are appended as text as they arrive; returns the final result.
+async function readStream(response) {
+  $("stdout").textContent = "";
+  $("stderr").textContent = "";
+  setBadge("running");
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  let result = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    let end;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      const event = /^event: (.*)$/m.exec(block)?.[1];
+      const data = JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? "null");
+      if (event === "stdout" || event === "stderr") $(event).textContent += data.text;
+      else if (event === "result") result = data;
+    }
+  }
+  if (!result) throw new Error("stream ended without a result");
+  return result;
+}
+
 async function run() {
   const button = $("run");
   const code = $("code").value;
@@ -148,12 +175,15 @@ async function run() {
     const headers = { "Content-Type": "application/json" };
     const key = $("apikey").value.trim();
     if (key) headers.Authorization = `Bearer ${key}`;
-    const response = await fetch("/v1/execute", {
+    const streaming = $("stream").checked;
+    const response = await fetch(streaming ? "/v1/execute/stream" : "/v1/execute", {
       method: "POST",
       headers,
       body: JSON.stringify({ language: $("language").value, code }),
     });
-    const body = await response.json();
+    const body = streaming && response.status === 200
+      ? await readStream(response)
+      : await response.json();
     if (response.status === 200 || response.status === 503) {
       showResult(body);
       $("status").textContent = `Run ${body.run_id.slice(0, 8)} finished (HTTP ${response.status}).`;

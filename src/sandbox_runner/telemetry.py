@@ -50,6 +50,59 @@ def split_peak_marker(stderr: str) -> tuple[str, int | None]:
     return stderr[: match.start()], peak
 
 
+class MarkerFilter:
+    """Strip the memory-peak marker from stderr while it is being streamed.
+
+    The marker is the last line, so while streaming we cannot know a line is the
+    marker until the stream ends. ``feed`` returns everything that cannot be the
+    start of a marker and holds back only a suffix that still could be; ``finish``
+    returns the rest with the marker removed, plus the peak.
+    """
+
+    def __init__(self) -> None:
+        """Start with nothing held back."""
+        self._pending = ""
+
+    def feed(self, chunk: str) -> str:
+        """Add stderr text; return what is safe to show now."""
+        buffer = self._pending + chunk
+        hold_from = len(buffer)
+        # The marker line holds two newlines, so only the last two can start it.
+        for start in _last_newlines(buffer, count=2):
+            if _could_be_marker(buffer[start:]):
+                hold_from = start  # earliest valid start wins
+        self._pending = buffer[hold_from:]
+        return buffer[:hold_from]
+
+    def finish(self) -> tuple[str, int | None]:
+        """Return the held-back text without the marker, and the peak bytes."""
+        rest, peak = split_peak_marker(self._pending)
+        self._pending = ""
+        return rest, peak
+
+
+def _last_newlines(text: str, count: int) -> list[int]:
+    positions: list[int] = []
+    index = len(text)
+    while len(positions) < count:
+        index = text.rfind("\n", 0, index)
+        if index < 0:
+            break
+        positions.append(index)
+    return positions
+
+
+def _could_be_marker(suffix: str) -> bool:
+    """Whether ``suffix`` (starting with a newline) may still become the marker line."""
+    rest = suffix[1:]
+    if len(rest) <= len(PEAK_MARKER):
+        return PEAK_MARKER.startswith(rest)
+    return (
+        rest.startswith(PEAK_MARKER)
+        and re.fullmatch(r"\d*\n?", rest[len(PEAK_MARKER) :]) is not None
+    )
+
+
 def read_capped(chunks: Iterable[bytes], limit: int) -> tuple[bytes, bool]:
     """Read at most ``limit`` bytes from a stream; return (data, truncated).
 

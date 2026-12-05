@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - k6 `fair` scenario (one attacker key vs five honest keys).
 - Prometheus `GET /metrics`: runs by reason, run duration and memory histograms,
   rejections, auth failures, slot gauges; per-app registry, no client labels (ADR 0012).
+- Live output: `POST /v1/execute/stream` (Server-Sent Events) and a Stream toggle
+  in the playground; memory-peak marker filtered at any chunk boundary (ADR 0013).
 
 ## [0.1.0] - 2026-12-05
 

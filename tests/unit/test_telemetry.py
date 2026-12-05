@@ -77,3 +77,49 @@ def test_elapsed_ms_measures_wall_time() -> None:
     start = time.perf_counter()
     time.sleep(0.05)
     assert 45 <= telemetry.elapsed_ms(start) < 500
+
+
+# ------------------------------------------------------------- v2: streaming marker filter
+
+M = telemetry.PEAK_MARKER
+
+
+def stream(chunks: list[str]) -> tuple[str, int | None, list[str]]:
+    f = telemetry.MarkerFilter()
+    emitted = [f.feed(c) for c in chunks]
+    tail, peak = f.finish()
+    emitted.append(tail)
+    return "".join(emitted), peak, emitted
+
+
+def test_marker_split_across_chunks_is_never_emitted() -> None:
+    text, peak, _ = stream(["err line\n", "\n__SAND", "BOX_MEMORY_", "PEAK__=12", "34\n"])
+    assert (text, peak) == ("err line\n", 1234)
+
+
+def test_ordinary_output_is_released_promptly() -> None:
+    _, _, emitted = stream(["first\n", "second\n"])
+    # Released at once; only the trailing "\n" waits (the marker starts with one).
+    assert emitted[0] == "first"
+
+
+def test_held_text_is_released_when_it_turns_out_not_to_be_the_marker() -> None:
+    text, peak, emitted = stream(["a\n__SANDBOX", " is just text\n", f"\n{M}7\n"])
+    assert "is just text" in emitted[1]  # released as soon as it cannot be the marker
+    assert (text, peak) == ("a\n__SANDBOX is just text\n", 7)
+
+
+def test_forged_marker_followed_by_more_output_is_shown() -> None:
+    text, peak, _ = stream([f"\n{M}1\nreal\n", f"\n{M}5\n"])
+    assert (text, peak) == (f"\n{M}1\nreal\n", 5)
+
+
+def test_no_marker_when_killed() -> None:
+    assert stream(["partial out"])[:2] == ("partial out", None)
+
+
+@pytest.mark.parametrize("cut", range(1, 30))
+def test_any_chunking_gives_the_same_result(cut: int) -> None:
+    whole = f"x\ny\n{M}999\n"
+    chunks = [whole[i : i + cut] for i in range(0, len(whole), cut)]
+    assert stream(chunks)[:2] == ("x\ny", 999)
