@@ -1,6 +1,9 @@
 """Executor logic with Docker mocked: fast, no daemon needed."""
 
+import json
 import logging
+from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -18,6 +21,7 @@ PY_REQUEST = ExecuteRequest(language=Language.PYTHON, code="print('hi')")
 def container() -> mock.MagicMock:
     c = mock.MagicMock(name="container", short_id="abc123")
     c.wait.return_value = {"StatusCode": 0}
+    c.attrs = {"State": {"OOMKilled": False}}
     c.logs.side_effect = lambda stdout, stderr: b"hi\n" if stdout else b""
     return c
 
@@ -34,7 +38,7 @@ def executor(client: mock.MagicMock) -> Executor:
     return Executor(client, Settings())
 
 
-def run_kwargs(client: mock.MagicMock) -> dict[str, object]:
+def run_kwargs(client: mock.MagicMock) -> dict[str, Any]:
     return dict(client.containers.run.call_args.kwargs)
 
 
@@ -52,9 +56,57 @@ def test_bash_command_skips_profile_and_rc_files() -> None:
 # ------------------------------------------------------------- container launch
 
 
-def test_container_has_no_network(executor: Executor, client: mock.MagicMock) -> None:
+def test_container_launched_with_every_hardening_option(
+    executor: Executor, client: mock.MagicMock
+) -> None:
+    """Guards against anyone deleting a security control: each one is asserted."""
     executor.execute(PY_REQUEST)
-    assert run_kwargs(client)["network_mode"] == "none"
+    kwargs = run_kwargs(client)
+    assert kwargs["network_mode"] == "none"
+    assert kwargs["read_only"] is True
+    assert kwargs["tmpfs"] == {"/tmp": "rw,size=16m,noexec,nosuid,nodev"}
+    assert kwargs["mem_limit"] == "128m"
+    assert kwargs["memswap_limit"] == "128m"
+    assert kwargs["nano_cpus"] == 500_000_000
+    assert kwargs["pids_limit"] == 64
+    assert kwargs["cap_drop"] == ["ALL"]
+    assert kwargs["user"] == "65534:65534"
+    assert kwargs["detach"] is True
+    no_new_privs, seccomp = kwargs["security_opt"]
+    assert no_new_privs == "no-new-privileges"
+    assert seccomp.startswith("seccomp={")  # JSON contents, not a file path
+
+
+def test_seccomp_profile_denies_the_extra_syscalls(
+    executor: Executor, client: mock.MagicMock
+) -> None:
+    executor.execute(PY_REQUEST)
+    seccomp_opt = run_kwargs(client)["security_opt"][1]
+    profile = json.loads(seccomp_opt.removeprefix("seccomp="))
+    allowed = {
+        n for r in profile["syscalls"] if r["action"] == "SCMP_ACT_ALLOW" for n in r["names"]
+    }
+    for syscall in ("ptrace", "mount", "unshare", "setns", "keyctl", "bpf", "personality"):
+        assert syscall not in allowed
+
+
+def test_custom_limits_reach_the_container(executor: Executor, client: mock.MagicMock) -> None:
+    executor.execute(PY_REQUEST, limits=SandboxLimits(memory="64m", pids=8, tmpfs_size="1m"))
+    kwargs = run_kwargs(client)
+    assert (kwargs["mem_limit"], kwargs["memswap_limit"], kwargs["pids_limit"]) == ("64m", "64m", 8)
+    assert kwargs["tmpfs"] == {"/tmp": "rw,size=1m,noexec,nosuid,nodev"}
+
+
+def test_missing_seccomp_profile_fails_at_startup(client: mock.MagicMock, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="cannot load seccomp profile"):
+        Executor(client, Settings(seccomp_profile=tmp_path / "missing.json"))
+
+
+def test_permissive_seccomp_profile_is_rejected(client: mock.MagicMock, tmp_path: Path) -> None:
+    profile = tmp_path / "allow_all.json"
+    profile.write_text('{"defaultAction": "SCMP_ACT_ALLOW", "syscalls": []}')
+    with pytest.raises(ValueError, match="allowlist"):
+        Executor(client, Settings(seccomp_profile=profile))
 
 
 def test_container_is_labelled_for_cleanup(executor: Executor, client: mock.MagicMock) -> None:
@@ -95,6 +147,22 @@ def test_wait_timeout_maps_to_timeout_and_kills(
     assert result.exit_code is None
     container.kill.assert_called_once()
     container.remove.assert_called_once_with(force=True)
+
+
+def test_oom_killed_container_maps_to_oom_killed(
+    executor: Executor, container: mock.MagicMock
+) -> None:
+    container.wait.return_value = {"StatusCode": 137}
+    container.attrs = {"State": {"OOMKilled": True}}
+    result = executor.execute(PY_REQUEST)
+    assert result.termination_reason is TerminationReason.OOM_KILLED
+    assert result.exit_code == 137
+
+
+def test_timeout_takes_precedence_over_oom(executor: Executor, container: mock.MagicMock) -> None:
+    container.wait.side_effect = requests.exceptions.ReadTimeout()
+    container.attrs = {"State": {"OOMKilled": True}}
+    assert executor.execute(PY_REQUEST).termination_reason is TerminationReason.TIMEOUT
 
 
 def test_wait_uses_the_limits_deadline(executor: Executor, container: mock.MagicMock) -> None:

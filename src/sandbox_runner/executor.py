@@ -4,12 +4,14 @@ Knows nothing about HTTP: the API layer calls ``Executor.execute`` (one-way impo
 Ch 4 "Structure Is Key").
 """
 
+import json
 import logging
 import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import requests.exceptions
@@ -50,6 +52,7 @@ class Executor:
         self._client = client
         self._settings = settings
         self._limits = limits
+        self._seccomp = _load_seccomp(settings.seccomp_profile)
 
     def execute(
         self, request: ExecuteRequest, *, limits: SandboxLimits | None = None
@@ -67,6 +70,7 @@ class Executor:
                 self._client, **self._run_kwargs(request, limits, run_id)
             ) as container:
                 self._wait(container, limits, outcome)
+                self._check_oom(container, outcome)
                 outcome.stdout, outcome.stderr = self._collect_logs(container)
         except errors.DockerException as exc:
             logger.exception("docker failure for run %s", run_id)
@@ -88,11 +92,25 @@ class Executor:
     def _run_kwargs(
         self, request: ExecuteRequest, limits: SandboxLimits, run_id: str
     ) -> dict[str, Any]:
-        """Every isolation control, in one explicit place."""
+        """Every isolation control, in one explicit place (see the threat model)."""
         return {
             "image": self._settings.sandbox_image,
             "command": _build_command(request.language, request.code),
+            # network: no interfaces except loopback -> no exfiltration, no LAN scans
             "network_mode": "none",
+            # filesystem: immutable root; small in-memory /tmp that cannot run binaries
+            "read_only": True,
+            "tmpfs": {"/tmp": f"rw,size={limits.tmpfs_size},noexec,nosuid,nodev"},  # noqa: S108 (container path)
+            # cgroup limits: memory (swap off because memswap == mem), CPU, processes
+            "mem_limit": limits.memory,
+            "memswap_limit": limits.memory,
+            "nano_cpus": limits.cpu_nano,
+            "pids_limit": limits.pids,
+            # privileges: no capabilities, unprivileged user, no setuid escalation,
+            # and a syscall filter (contents passed inline, not a path)
+            "cap_drop": ["ALL"],
+            "user": "65534:65534",
+            "security_opt": ["no-new-privileges", f"seccomp={self._seccomp}"],
             "labels": {"app": APP_LABEL, "run_id": run_id},
             "detach": True,
         }
@@ -108,6 +126,14 @@ class Executor:
             outcome.reason = TerminationReason.TIMEOUT
             _kill_quietly(container)
         outcome.duration_ms = round((time.perf_counter() - started) * 1000)
+
+    def _check_oom(self, container: Container, outcome: _Outcome) -> None:
+        """A run the kernel OOM-killed is reported as such (timeout takes precedence)."""
+        if outcome.reason is TerminationReason.TIMEOUT:
+            return
+        container.reload()
+        if container.attrs["State"].get("OOMKilled"):
+            outcome.reason = TerminationReason.OOM_KILLED
 
     def _collect_logs(self, container: Container) -> tuple[str, str]:
         stdout = container.logs(stdout=True, stderr=False)
@@ -129,6 +155,17 @@ def _build_command(language: Language, code: str) -> list[str]:
         # kill is not lost in Python's buffer.
         return ["python", "-I", "-u", "-c", code]
     return ["bash", "--noprofile", "--norc", "-c", code]
+
+
+def _load_seccomp(path: Path) -> str:
+    """Read and validate the seccomp profile once, at start-up (fail fast)."""
+    try:
+        profile = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"cannot load seccomp profile {path}: {exc}") from exc
+    if profile.get("defaultAction") != "SCMP_ACT_ERRNO":
+        raise ValueError(f"seccomp profile {path} must be an allowlist (defaultAction ERRNO)")
+    return json.dumps(profile, separators=(",", ":"))
 
 
 @contextmanager
