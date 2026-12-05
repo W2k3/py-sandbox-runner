@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the playground; memory-peak marker filtered at any chunk boundary (ADR 0013).
 - Optional gVisor isolation: `SANDBOX_RUNTIME=runsc`; readiness fails if the runtime
   is not installed; CI job runs the adversarial suite under gVisor (ADR 0014).
+- Warm pool (`POOL_SIZE`, default off): pre-started single-use containers receive
+  the code on stdin; `execute()` p50 83 → 45 ms; code no longer in `docker inspect`
+  (ADR 0015).
+- CI publishes failing adversarial tests as annotations (readable without login).
 
 ### Fixed
 - An output flood killed right after Docker rotated its log could return less than

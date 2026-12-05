@@ -42,6 +42,9 @@ class SandboxLimits:
 DEFAULT_LIMITS = SandboxLimits()
 
 
+MAX_POOL_SIZE = 16  # per language: a typo must not start hundreds of idle containers
+
+
 @dataclass(frozen=True)
 class Settings:
     """Process-wide settings, read from environment variables (Twelve-Factor)."""
@@ -61,6 +64,8 @@ class Settings:
     per_client_concurrency: int = 2  # runs in flight per client: no one fills every slot
     rate_limit_per_minute: int = 60  # per client, token bucket
     rate_limit_burst: int = 10
+    # v2 warm pool (ADR 0015): pre-started single-use containers per language. 0 = off.
+    pool_size: int = 0
 
     def __post_init__(self) -> None:
         """Reject settings that could never work."""
@@ -70,6 +75,8 @@ class Settings:
             raise ValueError("queue_timeout_s must be >= 0")
         if min(self.per_client_concurrency, self.rate_limit_per_minute, self.rate_limit_burst) < 1:
             raise ValueError("per-client limits must be >= 1")
+        if not 0 <= self.pool_size <= MAX_POOL_SIZE:
+            raise ValueError(f"pool_size must be between 0 and {MAX_POOL_SIZE}")
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
@@ -102,6 +109,7 @@ class Settings:
                     _get("RATE_LIMIT_PER_MINUTE", str(defaults.rate_limit_per_minute))
                 ),
                 rate_limit_burst=int(_get("RATE_LIMIT_BURST", str(defaults.rate_limit_burst))),
+                pool_size=int(_get("POOL_SIZE", str(defaults.pool_size))),
             )
         except ValueError as exc:
             raise ValueError(f"invalid environment configuration: {exc}") from exc

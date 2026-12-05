@@ -7,9 +7,11 @@ Ch 4 "Structure Is Key").
 import codecs
 import json
 import logging
+import socket
 import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -34,6 +36,14 @@ _STREAM_JOIN_TIMEOUT_S = 2.0
 OutputCallback = Callable[[str, str], None]
 """Receives (stream, text) as output arrives: stream is "stdout" or "stderr"."""
 _LABEL_FILTER = {"label": f"app={APP_LABEL}"}
+_POOL_RETRY_S = 5.0
+
+LAUNCHER_SCRIPT = 'code=$(cat) && exec "$@" "$code"'
+"""Warm containers run this: read the code from stdin, then exec the interpreter.
+
+The interpreter argv arrives as positional parameters and the code as one argv
+string, never spliced into the script text (same rule as the memory probe).
+"""
 
 
 class SandboxUnavailableError(RuntimeError):
@@ -71,6 +81,12 @@ class Executor:
         self._settings = settings
         self._limits = limits
         self._seccomp = _load_seccomp(settings.seccomp_profile)
+        # warm pool (ADR 0015): idle, already-started, single-use containers
+        self._pool: dict[Language, deque[Container]] = {lang: deque() for lang in Language}
+        self._pool_lock = threading.Lock()
+        self._pool_wake = threading.Event()
+        self._pool_stop = threading.Event()
+        self._pool_thread: threading.Thread | None = None
 
     def execute(
         self,
@@ -91,9 +107,7 @@ class Executor:
         run_id = uuid.uuid4().hex
         outcome = _Outcome()
         try:
-            with _ephemeral_container(
-                self._client, **self._run_kwargs(request, limits, run_id)
-            ) as container:
+            with _removed_after_use(self._container_for(request, limits, run_id)) as container:
                 readers = _start_streaming(container, limits, on_output) if on_output else []
                 self._wait(container, limits, outcome)
                 for reader in readers:  # logs end when the container stops
@@ -162,15 +176,123 @@ class Executor:
             logger.warning("removed %d leftover sandbox container(s)", removed)
         return removed
 
+    # -------------------------------------------------------------- warm pool
+
+    def start_pool(self) -> None:
+        """Start the background refill thread (no-op when ``pool_size`` is 0)."""
+        if self._settings.pool_size == 0 or self._pool_thread is not None:
+            return
+        self._pool_stop.clear()
+        self._pool_thread = threading.Thread(
+            target=self._refill_loop, daemon=True, name="sandbox-pool"
+        )
+        self._pool_thread.start()
+
+    def close_pool(self) -> None:
+        """Stop refilling and remove every idle warm container."""
+        self._pool_stop.set()
+        self._pool_wake.set()
+        if self._pool_thread is not None:
+            self._pool_thread.join(timeout=30)
+            self._pool_thread = None
+        with self._pool_lock:
+            idle = [c for queue in self._pool.values() for c in queue]
+            for queue in self._pool.values():
+                queue.clear()
+        for container in idle:
+            _remove_quietly(container)
+
+    def pool_idle(self, language: Language) -> int:
+        """How many warm containers are waiting for ``language`` code."""
+        with self._pool_lock:
+            return len(self._pool[language])
+
+    def fill_pool(self) -> None:
+        """One refill pass: start warm containers until each language has ``pool_size``."""
+        for language in Language:
+            while self.pool_idle(language) < self._settings.pool_size:
+                if self._pool_stop.is_set():
+                    return
+                try:
+                    container = self._start_warm(language)
+                except errors.DockerException:
+                    logger.exception("warm pool refill failed; retrying in %.0f s", _POOL_RETRY_S)
+                    return
+                with self._pool_lock:
+                    if not self._pool_stop.is_set():
+                        self._pool[language].append(container)
+                        continue
+                _remove_quietly(container)  # closed while we were creating it
+                return
+
+    def _start_warm(self, language: Language) -> Container:
+        container = self._client.containers.create(**self._warm_kwargs(language))
+        try:
+            container.start()
+        except errors.DockerException:
+            _remove_quietly(container)
+            raise
+        return container
+
+    def _refill_loop(self) -> None:
+        while not self._pool_stop.is_set():
+            self._pool_wake.clear()
+            self.fill_pool()
+            self._pool_wake.wait(_POOL_RETRY_S)  # woken early by every take
+
+    def _take_warm(self, language: Language) -> Container | None:
+        with self._pool_lock:
+            queue = self._pool[language]
+            container = queue.popleft() if queue else None
+        if container is not None:
+            self._pool_wake.set()
+        return container
+
+    def _container_for(
+        self, request: ExecuteRequest, limits: SandboxLimits, run_id: str
+    ) -> Container:
+        """Return a warm container with the code delivered, or else a fresh cold one."""
+        if limits == self._limits:  # warm containers were created with the defaults
+            warm = self._take_warm(request.language)
+            if warm is not None:
+                try:
+                    _deliver_code(warm, request.code)
+                    logger.debug("run %s uses warm container %s", run_id, warm.short_id)
+                    return warm
+                except (errors.DockerException, OSError):
+                    logger.warning("warm container %s unusable; running cold", warm.short_id)
+                    _remove_quietly(warm)
+        container = self._client.containers.run(**self._run_kwargs(request, limits, run_id))
+        logger.debug("container started: %s", container.short_id)
+        return container
+
     # ------------------------------------------------------------------ steps
 
     def _run_kwargs(
         self, request: ExecuteRequest, limits: SandboxLimits, run_id: str
     ) -> dict[str, Any]:
+        """Cold run: the code is the last argv element of the command."""
+        command = telemetry.with_memory_probe(_build_command(request.language, request.code))
+        return self._container_kwargs(command, limits, {"app": APP_LABEL, "run_id": run_id})
+
+    def _warm_kwargs(self, language: Language) -> dict[str, Any]:
+        """Warm pool: same controls, but the code will arrive on stdin (ADR 0015)."""
+        interpreter = _build_command(language, "")[:-1]  # e.g. python -I -u -c
+        command = telemetry.with_memory_probe(["sh", "-c", LAUNCHER_SCRIPT, "launch", *interpreter])
+        kwargs = self._container_kwargs(command, self._limits, {"app": APP_LABEL, "pool": "warm"})
+        kwargs["stdin_open"] = True
+        # No "detach": docker-py then sets StdinOnce, so the daemon closes the
+        # container's stdin when our attach disconnects (the launcher's EOF).
+        del kwargs["detach"]
+        return kwargs
+
+    def _container_kwargs(
+        self, command: list[str], limits: SandboxLimits, labels: dict[str, str]
+    ) -> dict[str, Any]:
         """Every isolation control, in one explicit place (see the threat model)."""
         kwargs: dict[str, Any] = {
             "image": self._settings.sandbox_image,
-            "command": telemetry.with_memory_probe(_build_command(request.language, request.code)),
+            "command": command,
             # network: no interfaces except loopback -> no exfiltration, no LAN scans
             "network_mode": "none",
             # filesystem: immutable root; small in-memory /tmp that cannot run binaries
@@ -190,7 +312,7 @@ class Executor:
             "log_config": LogConfig(
                 type="json-file", config={"max-size": limits.log_max_size, "max-file": "2"}
             ),
-            "labels": {"app": APP_LABEL, "run_id": run_id},
+            "labels": labels,
             "detach": True,
         }
         if self._settings.sandbox_runtime is not None:
@@ -320,18 +442,34 @@ def _load_seccomp(path: Path) -> str:
 
 
 @contextmanager
-def _ephemeral_container(client: DockerClient, **kwargs: Any) -> Iterator[Container]:
-    """Start a container and guarantee its removal (Ch 4 "Exception-safe contexts")."""
-    container = client.containers.run(**kwargs)
-    logger.debug("container started: %s", container.short_id)
+def _removed_after_use(container: Container) -> Iterator[Container]:
+    """Guarantee single use: remove the container however the run ends (Ch 4)."""
     try:
         yield container
     finally:
-        try:
-            container.remove(force=True)
-            logger.debug("container removed: %s", container.short_id)
-        except errors.NotFound:
-            pass
+        _remove_quietly(container)
+
+
+def _remove_quietly(container: Container) -> None:
+    try:
+        container.remove(force=True)
+        logger.debug("container removed: %s", container.short_id)
+    except errors.NotFound:
+        pass
+
+
+def _deliver_code(container: Container, code: str) -> None:
+    """Write ``code`` to a warm container's stdin and close it (EOF starts the run)."""
+    attached = container.attach_socket(params={"stdin": 1, "stream": 1})
+    raw = getattr(attached, "_sock", attached)  # docker-py wraps the unix socket
+    try:
+        raw.sendall(code.encode("utf-8"))
+        raw.shutdown(socket.SHUT_WR)
+    finally:
+        # Closing only docker-py's wrapper leaves the connection open, so the daemon
+        # never closes the container's stdin and the launcher's `cat` waits forever.
+        raw.close()
+        attached.close()
 
 
 def _kill_quietly(container: Container) -> None:

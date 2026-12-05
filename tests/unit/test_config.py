@@ -116,3 +116,14 @@ def test_sandbox_runtime_from_env() -> None:
     assert Settings().sandbox_runtime is None
     assert Settings.from_env({"SANDBOX_RUNTIME": "runsc"}).sandbox_runtime == "runsc"
     assert Settings.from_env({"SANDBOX_RUNTIME": ""}).sandbox_runtime is None
+
+
+def test_pool_size_from_env() -> None:
+    assert Settings.from_env({}).pool_size == 0  # off by default (ADR 0015)
+    assert Settings.from_env({"POOL_SIZE": "3"}).pool_size == 3
+
+
+@pytest.mark.parametrize("size", [-1, 17])
+def test_pool_size_out_of_range_rejected(size: int) -> None:
+    with pytest.raises(ValueError, match="pool_size"):
+        Settings(pool_size=size)

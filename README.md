@@ -92,7 +92,8 @@ Other endpoints: `GET /healthz` (liveness), `GET /readyz` (Docker reachable and 
 present), `GET /metrics` (Prometheus; [ADR 0012](docs/decisions/0012-prometheus-metrics.md)), `GET /` (playground), `GET /docs` (OpenAPI).
 
 Configuration (environment variables): `SANDBOX_IMAGE`, `SANDBOX_RUNTIME` (unset = runc;
-`runsc` = gVisor, ADR 0014), `SECCOMP_PROFILE`,
+`runsc` = gVisor, ADR 0014), `POOL_SIZE` (0 = off; warm single-use containers per
+language, ADR 0015), `SECCOMP_PROFILE`,
 `MAX_CONCURRENCY` (default 4), `QUEUE_TIMEOUT_S` (0.5), `MAX_REQUEST_BYTES` (128 KiB),
 `LOG_LEVEL` (INFO), `LOG_RAW_CODE` (false), `API_KEYS` (`client_id:key,...`; unset =
 auth off), `PER_CLIENT_CONCURRENCY` (2), `RATE_LIMIT_PER_MINUTE` (60), `RATE_LIMIT_BURST` (10).
@@ -264,7 +265,7 @@ uv run pytest -m docker          # adversarial suite against real Docker
 - [x] v2: Prometheus `/metrics`
 - [x] v2: streaming output (SSE)
 - [x] v2: optional gVisor runtime (`SANDBOX_RUNTIME=runsc`)
-- [ ] v2: pre-warmed container pool
+- [x] v2: warm pool of single-use containers (`POOL_SIZE`)
 - [ ] Firecracker / Kata microVM isolation
 
 ## License
