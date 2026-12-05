@@ -1,0 +1,92 @@
+"""Telemetry helpers: memory-peak probe, output capping, decoding, timing.
+
+Pure functions with no Docker knowledge, so they are trivial to unit test.
+
+Memory peak (ADR 0005): Docker's stats API has no peak on cgroup v2 and returns
+nothing once the container exits, so the user's command is wrapped in a tiny shell
+script that, after the code finishes, reads the cgroup's ``memory.peak`` and prints
+it as the final stderr line. The executor strips that line before returning stderr.
+"""
+
+import codecs
+import re
+import time
+from collections.abc import Iterable
+
+PEAK_MARKER = "__SANDBOX_MEMORY_PEAK__="
+# Room for the marker line when reading stderr, so it does not eat into the user's cap.
+MARKER_RESERVE = 64
+
+# Only shell builtins run after the user's code ("$@"): after a fork bomb the pids
+# limit is exhausted, and `cat` or `$(...)` would need a new process.
+_PROBE_SCRIPT = (
+    '"$@"; rc=$?; peak=; '
+    "read -r peak 2>/dev/null </sys/fs/cgroup/memory.peak; "
+    f"printf '\\n%s%s\\n' '{PEAK_MARKER}' \"$peak\" >&2; "
+    'exit "$rc"'
+)
+_MARKER_AT_END = re.compile(rf"\n{re.escape(PEAK_MARKER)}(\d*)\n\Z")
+
+
+def with_memory_probe(command: list[str]) -> list[str]:
+    """Wrap ``command`` so the container reports its cgroup memory peak on exit.
+
+    The user's argv is passed as positional parameters (``"$@"``), never spliced
+    into the script text, so the code cannot break out of the wrapper.
+    """
+    return ["sh", "-c", _PROBE_SCRIPT, "sandbox", *command]
+
+
+def split_peak_marker(stderr: str) -> tuple[str, int | None]:
+    """Remove the trailing marker line from ``stderr``; return (stderr, peak bytes).
+
+    Only a marker at the very end counts. A missing or empty marker (killed at the
+    deadline, or ``memory.peak`` unreadable) gives ``None``.
+    """
+    match = _MARKER_AT_END.search(stderr)
+    if match is None:
+        return stderr, None
+    peak = int(match.group(1)) if match.group(1) else None
+    return stderr[: match.start()], peak
+
+
+def read_capped(chunks: Iterable[bytes], limit: int) -> tuple[bytes, bool]:
+    """Read at most ``limit`` bytes from a stream; return (data, truncated).
+
+    Stops consuming as soon as the limit is passed, so a flood of output never
+    has to fit in our memory.
+    """
+    buffer = bytearray()
+    try:
+        for chunk in chunks:
+            buffer += chunk
+            if len(buffer) > limit:
+                return bytes(buffer[:limit]), True
+    finally:
+        close = getattr(chunks, "close", None)
+        if close is not None:
+            close()
+    return bytes(buffer), False
+
+
+def cap_text(text: str, limit: int) -> tuple[str, bool]:
+    """Truncate ``text`` to at most ``limit`` UTF-8 bytes (head kept)."""
+    data = text.encode("utf-8")
+    if len(data) <= limit:
+        return text, False
+    return decode_output(data[:limit], truncated=True), True
+
+
+def decode_output(data: bytes, *, truncated: bool) -> str:
+    """Decode sandbox output as UTF-8.
+
+    Invalid bytes become U+FFFD. If the data was cut at the cap, a multi-byte
+    character split by the cut is dropped instead of showing up as garbage.
+    """
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    return decoder.decode(data, final=not truncated)
+
+
+def elapsed_ms(start: float) -> int:
+    """Milliseconds since ``start`` (a ``time.perf_counter()`` value)."""
+    return round((time.perf_counter() - start) * 1000)

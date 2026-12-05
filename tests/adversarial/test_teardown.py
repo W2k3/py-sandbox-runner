@@ -52,6 +52,6 @@ def test_container_removed_after_an_executor_exception(
     def broken(*args: object, **kwargs: object) -> None:
         raise RuntimeError("simulated executor bug")
 
-    monkeypatch.setattr(executor, "_collect_logs", broken)
+    monkeypatch.setattr(executor, "_collect_output", broken)
     with pytest.raises(RuntimeError, match="simulated"):
         run_python(executor, "print('hi')")
