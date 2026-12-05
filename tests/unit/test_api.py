@@ -195,3 +195,36 @@ def test_validation_error_does_not_echo_submitted_code(client: TestClient) -> No
     response = client.post("/v1/execute", json={"language": "cobol", "code": secret})
     assert response.status_code == 422
     assert secret not in response.text
+
+
+# ------------------------------------------------------------- playground
+
+
+def test_playground_page_is_served_at_root(client: TestClient) -> None:
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "py-sandbox-runner playground" in response.text
+
+
+@pytest.mark.parametrize("asset", ["app.js", "styles.css", "favicon.svg"])
+def test_playground_assets_are_served(client: TestClient, asset: str) -> None:
+    assert client.get(f"/static/{asset}").status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/", "/static/app.js"])
+def test_playground_has_strict_content_security_policy(client: TestClient, path: str) -> None:
+    headers = client.get(path).headers
+    assert headers["content-security-policy"].startswith("default-src 'self'")
+    assert "unsafe-inline" not in headers["content-security-policy"].split("script-src")[-1]
+    assert headers["x-content-type-options"] == "nosniff"
+
+
+def test_playground_never_renders_output_as_html() -> None:
+    from pathlib import Path
+
+    import sandbox_runner
+
+    js = (Path(sandbox_runner.__file__).parent / "static" / "app.js").read_text()
+    for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
+        assert sink not in js, f"{sink} would let sandbox output run as code"

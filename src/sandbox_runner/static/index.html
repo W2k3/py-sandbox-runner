@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>py-sandbox-runner playground</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>py-sandbox-runner <span class="sub">playground</span></h1>
+    <p>Run untrusted Python or Bash in a hardened, single-use container. Try an attack preset and see which control stops it.</p>
+  </header>
+
+  <main>
+    <section class="panel editor" aria-labelledby="editor-title">
+      <h2 id="editor-title">Code</h2>
+      <div class="presets" id="presets" role="group" aria-label="Attack presets"></div>
+      <p class="explain" id="explain">Pick a preset, or write your own code.</p>
+      <div class="row">
+        <label for="language">Language</label>
+        <select id="language">
+          <option value="python">Python</option>
+          <option value="bash">Bash</option>
+        </select>
+        <button id="run" type="button" class="primary">Run ▶</button>
+      </div>
+      <textarea id="code" spellcheck="false" aria-label="Code to run"></textarea>
+    </section>
+
+    <section class="panel results" aria-labelledby="results-title" aria-live="polite">
+      <h2 id="results-title">Result</h2>
+      <div id="status" class="status">No run yet.</div>
+      <dl class="metrics">
+        <div><dt>Termination</dt><dd><span id="badge" class="badge">–</span></dd></div>
+        <div><dt>Exit code</dt><dd id="exit">–</dd></div>
+        <div><dt>Duration</dt><dd id="duration">–</dd></div>
+        <div><dt>Memory peak</dt><dd id="memory">–</dd></div>
+      </dl>
+      <h3>stdout <span class="trunc" id="stdout-trunc" hidden>truncated at 64 KiB</span></h3>
+      <pre id="stdout" class="out"></pre>
+      <h3>stderr <span class="trunc" id="stderr-trunc" hidden>truncated at 64 KiB</span></h3>
+      <pre id="stderr" class="out err"></pre>
+    </section>
+  </main>
+
+  <section class="panel log" aria-labelledby="log-title">
+    <h2 id="log-title">Enforcement log <span class="sub">this session</span></h2>
+    <table>
+      <thead><tr><th>Time</th><th>Run</th><th>Result</th><th>Stopped by</th><th>Duration</th><th>Memory</th></tr></thead>
+      <tbody id="log"><tr class="empty"><td colspan="6">Runs you make appear here.</td></tr></tbody>
+    </table>
+  </section>
+
+  <footer>Limits per run: 5 s, 0.5 vCPU, 128 MiB RAM, 64 processes, no network, read-only FS, 16 MiB noexec /tmp, UID 65534, no capabilities, seccomp. <a href="/docs">API docs</a></footer>
+</body>
+</html>

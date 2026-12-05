@@ -7,7 +7,7 @@ Inside the container, cgroup v2 files at /sys/fs/cgroup show the limits applied.
 from sandbox_runner.executor import Executor
 from sandbox_runner.models import TerminationReason
 
-from .conftest import FAST_TIMEOUT, run_bash, run_python
+from .conftest import run_bash, run_python
 
 MEMORY_HOG = "data = b'x' * (400 * 1024 * 1024)\nprint('allocated', len(data))"
 
@@ -42,8 +42,10 @@ def test_spawning_100_processes_hits_pids_limit(executor: Executor) -> None:
 
 
 def test_fork_bomb_is_contained_by_pids_limit(executor: Executor) -> None:
-    result = run_bash(executor, ":(){ :|:& };:", limits=FAST_TIMEOUT)
-    # Contained = the run ended (by itself or at the deadline) and the host is fine.
+    # The parent must stay alive: if it exits at once, the container stops and the
+    # bomb never really runs (an earlier version of this test passed for that reason).
+    result = run_bash(executor, ":(){ :|:& };:\nsleep 2\necho parent survived")
+    assert "Resource temporarily unavailable" in result.stderr  # the limit was hit
     assert result.termination_reason in {TerminationReason.COMPLETED, TerminationReason.TIMEOUT}
     # The host can still start a fresh sandbox straight away.
     assert run_python(executor, "print('alive')").stdout == "alive\n"

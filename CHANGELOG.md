@@ -33,8 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (ADR 0006).
 - GitHub Actions CI: lint (ruff, mypy strict), unit tests with 90% coverage gate,
   adversarial suite on a real Linux kernel, pip-audit + trivy security scan.
+- Web playground at `/`: eight attack presets, result panel with termination
+  badge, session enforcement log; output rendered as text only, strict CSP.
 
 ### Fixed
+- Fork-bomb test passed without exercising the pids limit (parent exited at once);
+  it now keeps the parent alive and asserts the limit was hit.
 - 422 responses no longer echo submitted input (crashed on lone surrogates and
   reflected untrusted code).
 - Output printed before a timeout was lost: `python -I` ignores
