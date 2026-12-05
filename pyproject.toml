@@ -63,7 +63,7 @@ select = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]   # `assert` is how pytest works
+"tests/**" = ["S101", "S108"]   # pytest uses assert; /tmp paths are inside the sandbox
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]
