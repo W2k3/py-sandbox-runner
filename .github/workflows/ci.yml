@@ -50,7 +50,10 @@ jobs:
       - name: Build sandbox image
         run: docker build -t sandbox-runner/python:0.1.0 sandbox-image/
       - name: Adversarial suite (real Docker)
-        run: uv run pytest tests/adversarial -m docker -v
+        run: uv run pytest tests/adversarial -m docker -v --junitxml=adversarial.xml
+      - name: Report failing tests as annotations
+        if: failure()
+        run: python3 .github/scripts/junit_annotations.py adversarial.xml adversarial
       - name: No containers left behind
         if: always()
         run: test -z "$(docker ps -aq --filter label=app=sandbox-runner)"
@@ -87,7 +90,10 @@ jobs:
       - name: Build sandbox image
         run: docker build -t sandbox-runner/python:0.1.0 sandbox-image/
       - name: Adversarial suite under gVisor
-        run: uv run pytest tests/adversarial -m docker -v -rf
+        run: uv run pytest tests/adversarial -m docker -v -rf --junitxml=adversarial.xml
+      - name: Report failing tests as annotations
+        if: failure()
+        run: python3 .github/scripts/junit_annotations.py adversarial.xml gvisor
       - name: No containers left behind
         if: always()
         run: test -z "$(docker ps -aq --filter label=app=sandbox-runner)"
