@@ -565,3 +565,11 @@ def test_stream_validation_error_is_422(client: TestClient) -> None:
 
 def test_stream_endpoint_is_documented(client: TestClient) -> None:
     assert "/v1/execute/stream" in client.get("/openapi.json").json()["paths"]
+
+
+def test_lifespan_starts_and_closes_the_warm_pool(settings: Settings) -> None:
+    ex = mock.MagicMock(spec_set=Executor)
+    ex.remove_leftovers.return_value = 0
+    with TestClient(create_app(settings, ex)):
+        assert [c[0] for c in ex.method_calls] == ["check_ready", "remove_leftovers", "start_pool"]
+    assert [c[0] for c in ex.method_calls][-2:] == ["close_pool", "remove_leftovers"]

@@ -63,20 +63,24 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
             logger.critical("start-up check failed, refusing to start: %s", exc)
             raise
         await anyio.to_thread.run_sync(executor.remove_leftovers)  # crash recovery
+        executor.start_pool()  # no-op unless POOL_SIZE > 0; fills in the background
         if not settings.api_keys.enabled:
             logger.warning(
                 "API_KEYS is not set: authentication is OFF. Fine for local use on "
                 "127.0.0.1; never expose this service without keys."
             )
         logger.info(
-            "sandbox-runner %s ready (image=%s, max_concurrency=%d, per_client=%d, auth=%s)",
+            "sandbox-runner %s ready (image=%s, max_concurrency=%d, per_client=%d, "
+            "pool=%d, auth=%s)",
             __version__,
             settings.sandbox_image,
             settings.max_concurrency,
             settings.per_client_concurrency,
+            settings.pool_size,
             "on" if settings.api_keys.enabled else "off",
         )
         yield
+        await anyio.to_thread.run_sync(executor.close_pool)
         await anyio.to_thread.run_sync(executor.remove_leftovers)
 
     app = FastAPI(
