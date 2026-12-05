@@ -1,0 +1,37 @@
+# Runs automatically on `git commit` (install once with: pre-commit install).
+# Run on everything manually with: pre-commit run --all-files
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-added-large-files   # extra guard against committing big files (e.g. the book)
+        args: ["--maxkb=500"]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check          # lint (PEP 8 + bug patterns)
+        args: ["--fix"]
+        types_or: [python, pyi]
+      - id: ruff-format         # consistent formatting
+        types_or: [python, pyi]   # never touch markdown (e.g. the build plan)
+
+  # mypy and pytest must see the project's own code and dependencies,
+  # so they run from the project's .venv rather than an isolated hook env.
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy (strict, src/)
+        entry: .venv/bin/mypy --strict
+        language: system
+        types: [python]
+        files: ^src/
+      - id: unit-tests
+        name: unit tests (fast, Docker mocked)
+        entry: .venv/bin/pytest tests/unit -q
+        language: system
+        pass_filenames: false
+        files: ^(src|tests)/.*\.py$
