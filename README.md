@@ -27,7 +27,7 @@ TODO
 - [x] M1 Skeleton: layout, pyproject.toml, config.py, models.py + unit tests
 - [x] M2 Minimal executor: network off, timeout, guaranteed teardown
 - [x] M3 Full hardening: memory, pids, CPU, read-only FS, tmpfs, caps, UID, no-new-privileges, seccomp
-- [ ] M4 Telemetry: memory peak, duration, OOM detection, output truncation
+- [x] M4 Telemetry: memory peak, duration, OOM detection, output truncation
 - [ ] M5 API: /v1/execute, health endpoints, concurrency cap (429)
 - [ ] M6 CI on GitHub Actions
 - [ ] M7 Web playground

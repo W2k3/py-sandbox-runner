@@ -17,7 +17,9 @@ from typing import Any
 import requests.exceptions
 from docker import DockerClient, errors
 from docker.models.containers import Container
+from docker.types import LogConfig
 
+from sandbox_runner import telemetry
 from sandbox_runner.config import DEFAULT_LIMITS, SandboxLimits, Settings
 from sandbox_runner.models import ExecuteRequest, ExecuteResult, Language, TerminationReason
 
@@ -34,7 +36,10 @@ class _Outcome:
     exit_code: int | None = None
     stdout: str = ""
     stderr: str = ""
+    stdout_truncated: bool = False
+    stderr_truncated: bool = False
     duration_ms: int = 0
+    memory_peak_bytes: int | None = None
 
 
 class Executor:
@@ -71,7 +76,7 @@ class Executor:
             ) as container:
                 self._wait(container, limits, outcome)
                 self._check_oom(container, outcome)
-                outcome.stdout, outcome.stderr = self._collect_logs(container)
+                self._collect_output(container, limits, outcome)
         except errors.DockerException as exc:
             logger.exception("docker failure for run %s", run_id)
             outcome.reason = TerminationReason.ERROR
@@ -83,8 +88,10 @@ class Executor:
             stderr=outcome.stderr,
             exit_code=outcome.exit_code,
             duration_ms=outcome.duration_ms,
-            memory_peak_bytes=None,
+            memory_peak_bytes=outcome.memory_peak_bytes,
             termination_reason=outcome.reason,
+            stdout_truncated=outcome.stdout_truncated,
+            stderr_truncated=outcome.stderr_truncated,
         )
 
     # ------------------------------------------------------------------ steps
@@ -95,7 +102,7 @@ class Executor:
         """Every isolation control, in one explicit place (see the threat model)."""
         return {
             "image": self._settings.sandbox_image,
-            "command": _build_command(request.language, request.code),
+            "command": telemetry.with_memory_probe(_build_command(request.language, request.code)),
             # network: no interfaces except loopback -> no exfiltration, no LAN scans
             "network_mode": "none",
             # filesystem: immutable root; small in-memory /tmp that cannot run binaries
@@ -111,6 +118,10 @@ class Executor:
             "cap_drop": ["ALL"],
             "user": "65534:65534",
             "security_opt": ["no-new-privileges", f"seccomp={self._seccomp}"],
+            # output flooding: bound what the Docker daemon stores on disk per run
+            "log_config": LogConfig(
+                type="json-file", config={"max-size": limits.log_max_size, "max-file": "1"}
+            ),
             "labels": {"app": APP_LABEL, "run_id": run_id},
             "detach": True,
         }
@@ -125,7 +136,7 @@ class Executor:
         except (requests.exceptions.ReadTimeout, requests.exceptions.ConnectionError):
             outcome.reason = TerminationReason.TIMEOUT
             _kill_quietly(container)
-        outcome.duration_ms = round((time.perf_counter() - started) * 1000)
+        outcome.duration_ms = telemetry.elapsed_ms(started)
 
     def _check_oom(self, container: Container, outcome: _Outcome) -> None:
         """A run the kernel OOM-killed is reported as such (timeout takes precedence)."""
@@ -135,13 +146,30 @@ class Executor:
         if container.attrs["State"].get("OOMKilled"):
             outcome.reason = TerminationReason.OOM_KILLED
 
-    def _collect_logs(self, container: Container) -> tuple[str, str]:
-        stdout = container.logs(stdout=True, stderr=False)
-        stderr = container.logs(stdout=False, stderr=True)
-        return (
-            stdout.decode("utf-8", errors="replace"),
-            stderr.decode("utf-8", errors="replace"),
+    def _collect_output(
+        self, container: Container, limits: SandboxLimits, outcome: _Outcome
+    ) -> None:
+        """Stream stdout/stderr up to the cap and extract the memory-peak marker."""
+        cap = limits.max_output_bytes
+        out, outcome.stdout_truncated = telemetry.read_capped(
+            container.logs(stdout=True, stderr=False, stream=True), cap
         )
+        outcome.stdout = telemetry.decode_output(out, truncated=outcome.stdout_truncated)
+
+        err, err_over = telemetry.read_capped(
+            container.logs(stdout=False, stderr=True, stream=True),
+            cap + telemetry.MARKER_RESERVE,
+        )
+        stderr, outcome.memory_peak_bytes = telemetry.split_peak_marker(
+            telemetry.decode_output(err, truncated=err_over)
+        )
+        if err_over:  # the marker is past what we read: fetch just the last line
+            last = container.logs(stdout=False, stderr=True, tail=1)
+            _, outcome.memory_peak_bytes = telemetry.split_peak_marker(
+                "\n" + telemetry.decode_output(last, truncated=False)
+            )
+        outcome.stderr, outcome.stderr_truncated = telemetry.cap_text(stderr, cap)
+        outcome.stderr_truncated = outcome.stderr_truncated or err_over
 
 
 # ---------------------------------------------------------------------- helpers

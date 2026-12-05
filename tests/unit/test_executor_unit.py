@@ -10,6 +10,7 @@ import pytest
 import requests.exceptions
 from docker import errors
 
+from sandbox_runner import telemetry
 from sandbox_runner.config import SandboxLimits, Settings
 from sandbox_runner.executor import Executor, _build_command
 from sandbox_runner.models import ExecuteRequest, Language, TerminationReason
@@ -17,12 +18,30 @@ from sandbox_runner.models import ExecuteRequest, Language, TerminationReason
 PY_REQUEST = ExecuteRequest(language=Language.PYTHON, code="print('hi')")
 
 
+def set_output(
+    container: mock.MagicMock, stdout: bytes = b"", stderr: bytes = b"", peak: int | None = 1024
+) -> None:
+    """Make the mock's logs() behave like Docker's: streams in chunks, or tail lines."""
+    marker = f"\n{telemetry.PEAK_MARKER}{'' if peak is None else peak}\n".encode()
+    streams = {True: stdout, False: stderr + marker}
+
+    def logs(*, stdout: bool, stderr: bool, stream: bool = False, tail: int | None = None) -> Any:
+        data = streams[stdout]
+        if tail is not None:
+            return data.splitlines(keepends=True)[-tail]
+        if stream:
+            return iter([data[i : i + 1000] for i in range(0, len(data), 1000)])
+        return data
+
+    container.logs.side_effect = logs
+
+
 @pytest.fixture
 def container() -> mock.MagicMock:
     c = mock.MagicMock(name="container", short_id="abc123")
     c.wait.return_value = {"StatusCode": 0}
     c.attrs = {"State": {"OOMKilled": False}}
-    c.logs.side_effect = lambda stdout, stderr: b"hi\n" if stdout else b""
+    set_output(c, stdout=b"hi\n")
     return c
 
 
@@ -181,8 +200,61 @@ def test_kill_of_already_exited_container_is_ignored(
 def test_invalid_utf8_output_is_replaced_not_crashing(
     executor: Executor, container: mock.MagicMock
 ) -> None:
-    container.logs.side_effect = lambda stdout, stderr: b"\xff\xfe" if stdout else b""
+    set_output(container, stdout=b"\xff\xfe")
     assert executor.execute(PY_REQUEST).stdout == "��"
+
+
+# ------------------------------------------------------------- telemetry
+
+
+def test_command_is_wrapped_with_memory_probe(executor: Executor, client: mock.MagicMock) -> None:
+    executor.execute(PY_REQUEST)
+    command = run_kwargs(client)["command"]
+    assert command[:2] == ["sh", "-c"]
+    assert command[-5:] == ["python", "-I", "-u", "-c", "print('hi')"]
+
+
+def test_docker_log_file_size_is_capped(executor: Executor, client: mock.MagicMock) -> None:
+    executor.execute(PY_REQUEST)
+    log_config = run_kwargs(client)["log_config"]
+    assert log_config["Type"] == "json-file"
+    assert log_config["Config"] == {"max-size": "4m", "max-file": "1"}
+
+
+def test_memory_peak_is_parsed_and_marker_hidden(
+    executor: Executor, container: mock.MagicMock
+) -> None:
+    set_output(container, stderr=b"warn\n", peak=5_000_000)
+    result = executor.execute(PY_REQUEST)
+    assert (result.memory_peak_bytes, result.stderr) == (5_000_000, "warn\n")
+
+
+def test_missing_peak_is_none(executor: Executor, container: mock.MagicMock) -> None:
+    set_output(container, peak=None)
+    assert executor.execute(PY_REQUEST).memory_peak_bytes is None
+
+
+def test_stdout_over_cap_is_truncated(executor: Executor, container: mock.MagicMock) -> None:
+    set_output(container, stdout=b"a" * 5000)
+    result = executor.execute(PY_REQUEST, limits=SandboxLimits(max_output_bytes=100))
+    assert (result.stdout, result.stdout_truncated) == ("a" * 100, True)
+
+
+def test_stderr_over_cap_is_truncated_and_peak_read_from_tail(
+    executor: Executor, container: mock.MagicMock
+) -> None:
+    set_output(container, stderr=b"e" * 5000, peak=777)
+    result = executor.execute(PY_REQUEST, limits=SandboxLimits(max_output_bytes=100))
+    assert (result.stderr, result.stderr_truncated) == ("e" * 100, True)
+    assert result.memory_peak_bytes == 777
+
+
+def test_stderr_just_over_cap_within_marker_reserve_is_truncated(
+    executor: Executor, container: mock.MagicMock
+) -> None:
+    set_output(container, stderr=b"e" * 110, peak=1)
+    result = executor.execute(PY_REQUEST, limits=SandboxLimits(max_output_bytes=100))
+    assert (len(result.stderr), result.stderr_truncated, result.memory_peak_bytes) == (100, True, 1)
 
 
 # ------------------------------------------------------------- errors and teardown

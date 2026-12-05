@@ -24,6 +24,7 @@ class SandboxLimits:
     tmpfs_size: str = "16m"  # in-memory, noexec scratch space at /tmp
     max_code_bytes: int = 64 * 1024  # code is passed as argv (Linux MAX_ARG_STRLEN ~128 KB)
     max_output_bytes: int = 64 * 1024  # per stream (stdout and stderr separately)
+    log_max_size: str = "4m"  # Docker's own log file cap per container (disk protection)
 
     def __post_init__(self) -> None:
         for name in ("cpu_nano", "pids", "max_code_bytes", "max_output_bytes"):
