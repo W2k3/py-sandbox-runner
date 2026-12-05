@@ -1,5 +1,6 @@
 import dataclasses
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -23,8 +24,9 @@ def test_limits_are_immutable_after_creation() -> None:
 
 @pytest.mark.parametrize("field", ["cpu_nano", "pids", "max_code_bytes", "max_output_bytes"])
 def test_non_positive_limit_is_rejected(field: str) -> None:
+    kwargs: dict[str, Any] = {field: 0}
     with pytest.raises(ValueError, match=field):
-        SandboxLimits(**{field: 0})
+        SandboxLimits(**kwargs)
 
 
 def test_zero_timeout_is_rejected() -> None:

@@ -25,7 +25,7 @@ Verification & Load Benchmarks: Automated pytest adversarial security suite pair
 TODO
 - [x] M0 Repo setup (venv, pre-commit, .gitignore, CHANGELOG)
 - [x] M1 Skeleton: layout, pyproject.toml, config.py, models.py + unit tests
-- [ ] M2 Minimal executor: network off, timeout, guaranteed teardown
+- [x] M2 Minimal executor: network off, timeout, guaranteed teardown
 - [ ] M3 Full hardening: memory, pids, CPU, read-only FS, tmpfs, caps, UID, no-new-privileges, seccomp
 - [ ] M4 Telemetry: memory peak, duration, OOM detection, output truncation
 - [ ] M5 API: /v1/execute, health endpoints, concurrency cap (429)
