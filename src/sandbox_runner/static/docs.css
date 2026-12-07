@@ -67,7 +67,7 @@ html {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: rgba(149, 228, 183, 0.14);
+  background: rgba(180, 221, 230, 0.14);
   color: var(--mint);
   font-size: 11px;
   font-weight: 700;
@@ -78,8 +78,8 @@ html {
   position: relative;
   margin: 0;
   border-radius: var(--radius-lg);
-  background: #000;
-  border: 0;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
   border-top: 3px solid var(--accent);
 }
 .demo-bar {
@@ -127,14 +127,14 @@ html {
   min-width: 52px;
   padding: 3px 8px;
   border-radius: 6px;
-  background: rgba(41, 221, 255, 0.14);
+  background: rgba(140, 196, 210, 0.14);
   color: var(--cyan);
   font: 700 11.5px var(--font-mono);
   text-align: center;
   letter-spacing: 0.04em;
 }
 .m-get {
-  background: rgba(149, 228, 183, 0.14);
+  background: rgba(180, 221, 230, 0.14);
   color: var(--mint);
 }
 
@@ -419,7 +419,7 @@ html {
   font-size: 0.86em;
 }
 .guide code.method.post {
-  background: rgba(41, 221, 255, 0.14);
+  background: rgba(140, 196, 210, 0.14);
   color: var(--cyan);
   font-weight: 700;
 }
@@ -546,9 +546,9 @@ html {
   color: var(--warn);
 }
 .callout.tip {
-  border-color: rgba(41, 221, 255, 0.28);
+  border-color: rgba(140, 196, 210, 0.28);
   border-left-color: var(--cyan);
-  background: rgba(41, 221, 255, 0.06);
+  background: rgba(140, 196, 210, 0.06);
 }
 .callout.tip b {
   color: var(--cyan);
@@ -859,6 +859,19 @@ html {
 
 /* ------------------------------------------------------------------ code windows */
 
+/* terminal window buttons on every code block and tab bar */
+.code-card .code-bar::before,
+.response-card .code-bar::before,
+.tab-list::before {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-right: 34px;
+  border-radius: 50%;
+  background: #ff5f57;
+  box-shadow: 16px 0 #febc2e, 32px 0 #28c840;
+}
 .code-bar {
   justify-content: flex-start;
 }
@@ -871,6 +884,9 @@ html {
 }
 .tab-list button {
   padding: 12px 14px 10px;
+}
+.tab-list::before {
+  margin-right: 30px;
 }
 
 /* syntax colours, applied by docs.js */
@@ -898,7 +914,7 @@ html {
   margin: 8px 0 72px;
   padding: 40px 44px;
   border-radius: var(--radius-lg);
-  background: var(--accent);
+  background: var(--solid);
   color: var(--accent-ink);
   border: 0;
   overflow: hidden;
@@ -1067,17 +1083,17 @@ html {
 .swagger-ui .btn.authorize {
   border: 0;
   background: var(--grad-primary);
-  color: #04121c;
+  color: var(--accent-ink);
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
 .swagger-ui .btn.authorize span {
   padding: 0;
-  color: #04121c;
+  color: var(--accent-ink);
 }
 .swagger-ui .btn.authorize svg {
-  fill: #04121c;
+  fill: var(--accent-ink);
 }
 .swagger-ui .btn.authorize:hover,
 .swagger-ui .btn.execute:hover {
@@ -1087,7 +1103,7 @@ html {
 .swagger-ui .btn.execute {
   border: 0;
   background: var(--grad-primary);
-  color: #04121c;
+  color: var(--accent-ink);
 }
 .swagger-ui .btn-group .btn:last-child {
   border-radius: var(--radius-pill);
@@ -1098,7 +1114,7 @@ html {
   background: transparent;
 }
 .swagger-ui .try-out__btn {
-  border-color: rgba(41, 221, 255, 0.5);
+  border-color: rgba(140, 196, 210, 0.5);
   color: var(--cyan);
   background: transparent;
 }
@@ -1189,23 +1205,23 @@ html {
 
 /* POST: brand cyan */
 .swagger-ui .opblock.opblock-post {
-  border-color: rgba(41, 221, 255, 0.35);
+  border-color: rgba(140, 196, 210, 0.35);
   background:
-    linear-gradient(90deg, rgba(41, 221, 255, 0.07), transparent 45%),
+    linear-gradient(90deg, rgba(140, 196, 210, 0.07), transparent 45%),
     var(--surface);
 }
 .swagger-ui .opblock.opblock-post .opblock-summary-method {
   background: var(--grad-primary);
-  color: #04121c;
+  color: var(--accent-ink);
 }
 .swagger-ui .opblock.opblock-post .tab-header .tab-item.active h4 span::after {
   background: var(--cyan);
 }
 /* GET: mint */
 .swagger-ui .opblock.opblock-get {
-  border-color: rgba(149, 228, 183, 0.32);
+  border-color: rgba(180, 221, 230, 0.32);
   background:
-    linear-gradient(90deg, rgba(149, 228, 183, 0.06), transparent 45%),
+    linear-gradient(90deg, rgba(180, 221, 230, 0.06), transparent 45%),
     var(--surface);
 }
 .swagger-ui .opblock.opblock-get .opblock-summary-method {
@@ -1254,7 +1270,7 @@ html {
 .swagger-ui select:focus,
 .swagger-ui textarea:focus {
   outline: none;
-  border-color: rgba(41, 221, 255, 0.55);
+  border-color: rgba(140, 196, 210, 0.55);
   box-shadow: var(--ring);
 }
 .swagger-ui .parameter__name.required::after,
@@ -1321,7 +1337,7 @@ html {
   color: var(--text-2);
 }
 .swagger-ui .response-control-media-type--accept-controller select {
-  border-color: rgba(41, 221, 255, 0.4);
+  border-color: rgba(140, 196, 210, 0.4);
 }
 .swagger-ui .response-control-media-type__accept-message {
   color: var(--mint);
@@ -1481,7 +1497,7 @@ html {
 .swagger-ui .btn.authorize svg,
 .swagger-ui .btn.authorize.unlocked svg,
 .swagger-ui .btn.authorize.locked svg {
-  fill: #04121c !important;
+  fill: var(--accent-ink) !important;
 }
 
 /* Response header tables (Retry-After, WWW-Authenticate): Swagger draws them black. */
@@ -1549,5 +1565,5 @@ html {
   color: var(--accent-ink);
 }
 .btn-outline-ink:hover {
-  background: rgba(6, 35, 31, 0.08);
+  background: rgba(55, 93, 105, 0.08);
 }

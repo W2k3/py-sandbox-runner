@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   serif (DM Serif Display) with a geometric sans (DM Sans), one teal accent on
   navy, square buttons, angled section bands, a light footer; no gradients,
   glows or emoji icons. Inter and Poppins were removed.
+- Colours now come from the Botanu logo: solid blocks (buttons, the chosen
+  attack, the brief, the closing call to action, the footer) are the logo's
+  mist (#e4f0f1) with its slate teal (#375d69) as ink; text and lines use the
+  same teal lifted for dark backgrounds (#8cc4d2); dark surfaces are tinted to
+  match. Code windows keep their terminal look (red/yellow/green buttons).
 
 ## [0.2.0] - 2026-12-07
 
