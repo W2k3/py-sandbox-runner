@@ -519,15 +519,12 @@ html {
   border-radius: 6px 6px 0 0;
 }
 
+/* Status codes are plain text: no chip, no colour. */
 .status {
   display: inline-block;
-  padding: 2px 10px;
-  border-radius: var(--radius-pill);
+  color: var(--text);
   font: 700 12px var(--font-mono);
 }
-.status.ok { background: rgba(74, 222, 128, 0.14); color: var(--ok); }
-.status.warn { background: rgba(246, 192, 87, 0.15); color: var(--warn); }
-.status.bad { background: rgba(239, 103, 128, 0.15); color: var(--danger); }
 
 /* ------------------------------------------------------------------ callouts */
 
@@ -699,25 +696,12 @@ html {
   font-size: 14px;
   line-height: 1.6;
 }
+/* termination_reason values: plain text, same for every reason */
 .badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  border-radius: var(--radius-pill);
+  display: inline-block;
+  color: var(--text);
   font: 600 12.5px var(--font-mono);
 }
-.badge::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.badge.completed { background: rgba(74, 222, 128, 0.14); color: var(--ok); }
-.badge.timeout { background: rgba(246, 192, 87, 0.15); color: var(--warn); }
-.badge.oom_killed { background: rgba(234, 56, 149, 0.15); color: #ff7ab8; }
-.badge.error { background: rgba(239, 103, 128, 0.15); color: var(--danger); }
 
 .howto {
   counter-reset: howto;
@@ -1584,10 +1568,6 @@ html {
   --oc-row-text: #aeb3d1;
   --oc-code-bg: #2a315c;
   --oc-code: #c9cfff;
-  --oc-ok: #123a2c;  --oc-ok-ink: #72e2b0;
-  --oc-warn: #3b2d11; --oc-warn-ink: #f3c46f;
-  --oc-wait: #262d5e; --oc-wait-ink: #b3bcff;
-  --oc-bad: #411d24;  --oc-bad-ink: #ff9d9d;
 }
 :root[data-theme="light"] {
   --oc-bg: #ebecf8;
@@ -1600,10 +1580,6 @@ html {
   --oc-row-text: #4d5373;
   --oc-code-bg: #ebecf8;
   --oc-code: #2b3797;
-  --oc-ok: #dcf3e8;  --oc-ok-ink: #13724d;
-  --oc-warn: #fbeed5; --oc-warn-ink: #8a5509;
-  --oc-wait: #e1e4fb; --oc-wait-ink: #2b3797;
-  --oc-bad: #fbe0e0;  --oc-bad-ink: #a42f2f;
 }
 .outcomes {
   display: grid;
@@ -1687,17 +1663,19 @@ html {
   color: var(--oc-code);
   font-size: 12px;
 }
-/* the status number: a small coloured chip, the colour says which case */
+/* the status number: plain bold text, no chip or colour */
 .guide .outcome-rows code.code {
   flex: none;
-  min-width: 46px;
-  padding: 4px 0;
-  border-radius: 10px;
-  font-size: 13px;
+  min-width: 34px;
+  padding: 1px 0 0;
+  background: none;
+  color: var(--oc-row-title);
+  font-size: 14px;
   font-weight: 700;
-  text-align: center;
 }
-.guide .outcome-rows code.ok { background: var(--oc-ok); color: var(--oc-ok-ink); }
-.guide .outcome-rows code.warn { background: var(--oc-warn); color: var(--oc-warn-ink); }
-.guide .outcome-rows code.wait { background: var(--oc-wait); color: var(--oc-wait-ink); }
-.guide .outcome-rows code.bad { background: var(--oc-bad); color: var(--oc-bad-ink); }
+
+/* A status number in running text: bold, no tint behind it. */
+.status-num {
+  color: var(--text);
+  font: 700 0.92em var(--font-mono);
+}

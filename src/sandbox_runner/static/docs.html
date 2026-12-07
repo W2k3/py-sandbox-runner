@@ -74,7 +74,7 @@
   "language": "python",
   "code": "print(6 * 7)"
 }</code></pre>
-          <div class="demo-divider"><span class="status ok">200 OK</span><span>41 ms</span></div>
+          <div class="demo-divider"><span class="status">200 OK</span><span>41 ms</span></div>
           <p class="demo-label">Response</p>
           <pre><code data-lang="json">{
   "stdout": "42\n",
@@ -188,10 +188,10 @@ uv run uvicorn --factory sandbox_runner.api:app_from_env</code></pre>
           <pre><code data-run="bash">curl -s http://127.0.0.1:8000/readyz</code></pre>
         </div>
         <div class="response-card">
-          <div class="code-bar"><span>Response</span><span class="status ok">200 OK</span></div>
+          <div class="code-bar"><span>Response</span><span class="status">200 OK</span></div>
           <pre><code data-lang="json">{"status": "ready"}</code></pre>
         </div>
-        <p class="note">A <code>503</code> here says what is missing, for example
+        <p class="note">A <b class="status-num">503</b> here says what is missing, for example
           <em>"sandbox image not found; build it with: docker build ..."</em>.</p>
       </section>
 
@@ -211,7 +211,7 @@ uv run uvicorn --factory sandbox_runner.api:app_from_env</code></pre>
             <h3><span class="dot-key"></span> Server started with <code>API_KEYS</code></h3>
             <p>Send your key on every request:</p>
             <pre class="inline-code"><code>Authorization: Bearer YOUR_API_KEY</code></pre>
-            <p>A missing or wrong key returns <code>401</code>.</p>
+            <p>A missing or wrong key returns <b class="status-num">401</b>.</p>
           </div>
         </div>
         <div class="code-card">
@@ -297,7 +297,7 @@ console.log(result.stdout);</code></pre>
             <p>Every run returns the same shape, whatever happened inside the sandbox.</p></div>
         </div>
         <div class="response-card">
-          <div class="code-bar"><span>Response</span><span class="status ok">200 OK</span></div>
+          <div class="code-bar"><span>Response</span><span class="status">200 OK</span></div>
           <pre><code data-lang="json">{
   "run_id": "4f2c9b1e0a7d4c3b9e8f6a5d2c1b0a99",
   "stdout": "42\n",
@@ -334,10 +334,10 @@ console.log(result.stdout);</code></pre>
             <p>It tried to use more than 128 MiB of memory and was stopped.</p></div>
           <div class="reason"><span class="badge error">error</span>
             <p>The sandbox itself failed (not your code). Returned with status
-              <code>503</code>: retry later.</p></div>
+              <b class="status-num">503</b>: retry later.</p></div>
         </div>
         <div class="callout"><b>Important</b> A run that times out, runs out of memory or exits
-          with an error still returns <code>200</code>: the sandbox did its job. Always read
+          with an error still returns <b class="status-num">200</b>: the sandbox did its job. Always read
           <code>termination_reason</code> rather than only the HTTP status.</div>
       </section>
 
@@ -444,7 +444,7 @@ data: {"run_id": "...", "termination_reason": "completed", "exit_code": 0, ...}<
             <p class="outcome-lead">The status only says the sandbox did its job. How your code
               ended is in the body.</p>
             <ul class="outcome-rows">
-              <li><code class="code ok">200</code>
+              <li><code class="code">200</code>
                 <div><b>The run finished</b>
                   <span>Check <code>termination_reason</code>: a timeout is still 200.</span></div></li>
             </ul>
@@ -455,13 +455,13 @@ data: {"run_id": "...", "termination_reason": "completed", "exit_code": 0, ...}<
             <h3>Don’t retry as is</h3>
             <p class="outcome-lead">The same request will fail again. Change it, then send it.</p>
             <ul class="outcome-rows">
-              <li><code class="code warn">401</code>
+              <li><code class="code">401</code>
                 <div><b>Missing or wrong key</b>
                   <span>Add the <code>Authorization</code> header with your key.</span></div></li>
-              <li><code class="code warn">413</code>
+              <li><code class="code">413</code>
                 <div><b>Body over 128 KiB</b>
                   <span>Send at most 64 KiB of code.</span></div></li>
-              <li><code class="code warn">422</code>
+              <li><code class="code">422</code>
                 <div><b>Invalid body</b>
                   <span>Fix the field named in <code>detail[].loc</code>.</span></div></li>
             </ul>
@@ -473,10 +473,10 @@ data: {"run_id": "...", "termination_reason": "completed", "exit_code": 0, ...}<
             <p class="outcome-lead">Nothing is wrong with the request. The server needs a
               moment.</p>
             <ul class="outcome-rows">
-              <li><code class="code wait">429</code>
+              <li><code class="code">429</code>
                 <div><b>Too busy, or over your limit</b>
                   <span>Wait the <code>Retry-After</code> seconds.</span></div></li>
-              <li><code class="code bad">503</code>
+              <li><code class="code">503</code>
                 <div><b>Sandbox unavailable</b>
                   <span>Retry later; <code>/readyz</code> says why.</span></div></li>
             </ul>
