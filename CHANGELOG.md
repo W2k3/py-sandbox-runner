@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI publishes failing adversarial tests as annotations (readable without login).
 
 ### Fixed
+- An OOM kill could be reported as `completed` when Docker's `OOMKilled` event
+  arrived late; the cgroup's own `oom_kill` counter is now read too (ADR 0005).
 - An output flood killed right after Docker rotated its log could return less than
   the 64 KiB cap with `stdout_truncated=false`; the log now keeps one rotated file
   (`max-file=2`, ADR 0005).
