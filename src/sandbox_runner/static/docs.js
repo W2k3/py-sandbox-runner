@@ -1,4 +1,4 @@
-// API reference page: tabs, copy buttons, live base URL, table of contents, Swagger UI.
+// API reference page: highlighting, tabs, copy buttons, live base URL, contents, Swagger UI.
 // Kept out of the HTML so the page needs no inline script (strict CSP).
 "use strict";
 
@@ -12,6 +12,40 @@ function useThisOrigin() {
     if (el.textContent.includes(EXAMPLE_ORIGIN)) {
       el.textContent = el.textContent.split(EXAMPLE_ORIGIN).join(origin);
     }
+  });
+}
+
+// Small syntax highlighter: one regex per language, each named group a token class.
+// Builds text nodes and spans (never innerHTML), so code text can't become markup.
+const STRING = String.raw`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'`;
+const GRAMMARS = {
+  bash: new RegExp(String.raw`(?<com>(?<=^|\s)#[^\n]*)|(?<str>${STRING})|(?<cmd>(?<=^|\|\s?)(?:curl|docker|uv|export|echo|pip)\b)|(?<var>\$\(?[A-Za-z_]\w*)|(?<url>https?:\/\/[^\s"'\\]+)|(?<flag>(?<=\s)--?[A-Za-z][\w-]*)`, "gm"),
+  python: new RegExp(String.raw`(?<com>#[^\n]*)|(?<str>f?${STRING})|(?<kw>\b(?:import|from|def|for|in|if|elif|else|return|raise|with|as|while|not|and|or)\b)|(?<lit>\b(?:None|True|False)\b)|(?<fn>\b[A-Za-z_]\w*(?=\())|(?<num>\b\d+(?:\.\d+)?\b)`, "g"),
+  js: new RegExp(String.raw`(?<com>\/\/[^\n]*)|(?<str>${STRING}|\x60[^\x60]*\x60)|(?<kw>\b(?:const|let|await|for|of|if|else|while|new|return|async|function)\b)|(?<lit>\b(?:null|true|false|undefined)\b)|(?<fn>\b[A-Za-z_]\w*(?=\())|(?<num>\b\d+(?:\.\d+)?\b)`, "g"),
+  json: new RegExp(String.raw`(?<key>"(?:\\.|[^"\\])*"(?=\s*:))|(?<str>"(?:\\.|[^"\\])*")|(?<lit>\b(?:true|false|null)\b)|(?<num>-?\b\d+(?:\.\d+)?\b)`, "g"),
+  sse: new RegExp(String.raw`(?<kw>^(?:event|data)(?=:))|(?<cmd>(?<=^event: )\w+)|(?<key>"(?:\\.|[^"\\])*"(?=\s*:))|(?<str>"(?:\\.|[^"\\])*")|(?<num>\b\d+\b)`, "gm"),
+};
+const LANGUAGE = { bash: "bash", python: "python", node: "js", json: "json", sse: "sse" };
+
+function highlight() {
+  document.querySelectorAll("pre code[data-run], pre code[data-lang]").forEach((code) => {
+    const grammar = GRAMMARS[LANGUAGE[code.dataset.lang || code.dataset.run]];
+    if (!grammar) return;
+    const text = code.textContent;
+    const out = document.createDocumentFragment();
+    let last = 0;
+    for (const match of text.matchAll(grammar)) {
+      const kind = Object.keys(match.groups).find((k) => match.groups[k] !== undefined);
+      if (!kind || match[0] === "") continue;
+      out.append(text.slice(last, match.index));
+      const span = document.createElement("span");
+      span.className = `t-${kind}`;
+      span.textContent = match[0];
+      out.append(span);
+      last = match.index + match[0].length;
+    }
+    out.append(text.slice(last));
+    code.replaceChildren(out);
   });
 }
 
@@ -102,7 +136,8 @@ function startSwagger() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  useThisOrigin();
+  useThisOrigin(); // before highlight(): it rewrites the plain text
+  highlight();
   setUpTabs();
   addCopyButtons();
   trackSections();

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Playground · py-sandbox-runner</title>
-  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon.png" type="image/png">
   <link rel="preload" href="/static/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/poppins-latin-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/theme.css">
@@ -15,8 +15,8 @@
   <header class="nav">
     <div class="container nav-inner">
       <a class="brand" href="/">
-        <img class="brand-mark" src="/static/logo.svg" alt="" width="32" height="32">
-        <span>Sandbox Runner</span>
+        <img class="brand-mark" src="/static/botanu-mark.png" alt="Botanu" width="36" height="36">
+        <span class="brand-text">Sandbox Runner<small>by Botanu</small></span>
       </a>
       <nav class="nav-links" aria-label="Main">
         <a href="/" aria-current="page">Playground</a>
@@ -25,7 +25,6 @@
       </nav>
       <div class="nav-right">
         <span class="pill" id="ready" role="status"><span class="dot"></span><span id="ready-text">Checking…</span></span>
-        <a class="btn btn-ghost nav-cta" href="/docs">Docs</a>
       </div>
     </div>
   </header>
@@ -143,7 +142,7 @@
 
   <footer class="footer">
     <div class="container">
-      <span>py-sandbox-runner · every run in a fresh container, removed afterwards</span>
+      <span class="footer-brand"><img src="/static/botanu-mark.png" alt="" width="22" height="22">Sandbox Runner · built by Botanu Inc.</span>
       <nav aria-label="Footer">
         <a href="/docs">API Reference</a>
         <a href="/openapi.json">OpenAPI JSON</a>

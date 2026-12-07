@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>API Reference · py-sandbox-runner</title>
-  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon.png" type="image/png">
   <link rel="preload" href="/static/fonts/inter-latin-var.woff2"
         as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/poppins-latin-600.woff2"
@@ -24,8 +24,8 @@
   <header class="nav">
     <div class="container nav-inner">
       <a class="brand" href="/">
-        <img class="brand-mark" src="/static/logo.svg" alt="" width="32" height="32">
-        <span>Sandbox Runner</span>
+        <img class="brand-mark" src="/static/botanu-mark.png" alt="Botanu" width="36" height="36">
+        <span class="brand-text">Sandbox Runner<small>by Botanu</small></span>
       </a>
       <nav class="nav-links" aria-label="Main">
         <a href="/">Playground</a>
@@ -39,20 +39,91 @@
     </div>
   </header>
 
-  <section class="docs-hero container">
-    <h1>Run untrusted code <span class="gradient-text">with one HTTP call</span></h1>
-    <p class="lead">Send Python or Bash code, get back its output, exit code, run time, memory
-      use and the reason it ended. Every request runs in a brand-new, locked-down container that
-      is destroyed afterwards.</p>
-    <div class="hero-actions">
-      <a class="btn btn-primary" href="#step-1">Start the guide</a>
-      <a class="btn btn-ghost" href="#reference">Try it in the browser</a>
+  <section class="docs-hero">
+    <div class="hero-bg" aria-hidden="true"></div>
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <span class="eyebrow"><b>API</b> Developer guide</span>
+        <h1>Run untrusted code <span class="gradient-text">with one HTTP call</span></h1>
+        <p class="lead">Send Python or Bash code, get back its output, exit code, run time,
+          memory use and the reason it ended. Every request runs in a brand-new, locked-down
+          container that is destroyed afterwards.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#step-1">Start the guide</a>
+          <a class="btn btn-ghost" href="#reference">Try it in the browser</a>
+        </div>
+        <ul class="hero-points">
+          <li>Python 3.12 and Bash</li>
+          <li>Fresh container per run</li>
+          <li>Live output streaming</li>
+        </ul>
+      </div>
+
+      <figure class="hero-demo" aria-label="An example request and its response">
+        <div class="demo-bar">
+          <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="demo-title"><b class="m-post">POST</b> /v1/execute</span>
+        </div>
+        <div class="demo-body">
+          <p class="demo-label">Request</p>
+          <pre><code data-lang="json">{
+  "language": "python",
+  "code": "print(6 * 7)"
+}</code></pre>
+          <div class="demo-divider"><span class="status ok">200 OK</span><span>41 ms</span></div>
+          <p class="demo-label">Response</p>
+          <pre><code data-lang="json">{
+  "stdout": "42\n",
+  "exit_code": 0,
+  "duration_ms": 41,
+  "memory_peak_bytes": 4718592,
+  "termination_reason": "completed"
+}</code></pre>
+        </div>
+      </figure>
     </div>
-    <div class="glance">
-      <div><span>Base URL</span><code class="origin">http://127.0.0.1:8000</code></div>
-      <div><span>Format</span><code>JSON</code></div>
-      <div><span>Auth</span><code>Bearer key (optional)</code></div>
-      <div><span>Schema</span><a href="/openapi.json">openapi.json</a></div>
+
+    <div class="container">
+      <div class="glance">
+        <div><span>Base URL</span><code class="origin">http://127.0.0.1:8000</code></div>
+        <div><span>Format</span><code>JSON / SSE</code></div>
+        <div><span>Auth</span><code>Bearer key (optional)</code></div>
+        <div><span>Schema</span><a href="/openapi.json">openapi.json</a></div>
+      </div>
+
+      <div class="features">
+        <article class="feature">
+          <span class="f-icon f1" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9.5C7.2 20 4 16.5 4 12V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg></span>
+          <h3>Isolated</h3>
+          <p>No network, read-only system, unprivileged user, blocked system calls.</p>
+        </article>
+        <article class="feature">
+          <span class="f-icon f2" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg></span>
+          <h3>Bounded</h3>
+          <p>5 seconds, 128 MiB and 64 processes per run. Nothing runs away.</p>
+        </article>
+        <article class="feature">
+          <span class="f-icon f3" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h3l2-6 4 12 2-6h5"/></svg></span>
+          <h3>Live</h3>
+          <p>Stream stdout and stderr as they are printed with Server-Sent Events.</p>
+        </article>
+        <article class="feature">
+          <span class="f-icon f4" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M3 19c.8-3 2.8-4.5 5-4.5s4.2 1.5 5 4.5M13.5 15c.8-.4 1.6-.5 2.5-.5 2.2 0 4.2 1.5 5 4.5"/></svg></span>
+          <h3>Fair</h3>
+          <p>Per-client concurrency and rate limits, so no caller can crowd out others.</p>
+        </article>
+      </div>
+
+      <div class="endpoints">
+        <div class="endpoints-head">
+          <h2>Endpoints at a glance</h2>
+          <a href="#reference">Open the interactive reference</a>
+        </div>
+        <a class="endpoint" href="#step-4"><b class="m-post">POST</b><code>/v1/execute</code><span>Run code and wait for one JSON result</span></a>
+        <a class="endpoint" href="#step-6"><b class="m-post">POST</b><code>/v1/execute/stream</code><span>Run code and stream its output live</span></a>
+        <a class="endpoint" href="#step-2"><b class="m-get">GET</b><code>/readyz</code><span>Is the server ready to run code?</span></a>
+        <a class="endpoint" href="#reference"><b class="m-get">GET</b><code>/healthz</code><span>Is the process alive?</span></a>
+      </div>
     </div>
   </section>
 
@@ -88,7 +159,7 @@
         </div>
         <div class="code-card">
           <div class="code-bar"><span>Terminal</span></div>
-          <pre><code># 1. Build the image every sandbox starts from (once)
+          <pre><code data-lang="bash"># 1. Build the image every sandbox starts from (once)
 docker build -t sandbox-runner/python:0.1.0 sandbox-image/
 
 # 2. Install the dependencies (once)
@@ -114,7 +185,7 @@ uv run uvicorn --factory sandbox_runner.api:app_from_env</code></pre>
         </div>
         <div class="response-card">
           <div class="code-bar"><span>Response</span><span class="status ok">200 OK</span></div>
-          <pre><code>{"status": "ready"}</code></pre>
+          <pre><code data-lang="json">{"status": "ready"}</code></pre>
         </div>
         <p class="note">A <code>503</code> here says what is missing, for example
           <em>"sandbox image not found; build it with: docker build ..."</em>.</p>
@@ -141,7 +212,7 @@ uv run uvicorn --factory sandbox_runner.api:app_from_env</code></pre>
         </div>
         <div class="code-card">
           <div class="code-bar"><span>Server operator: create keys</span></div>
-          <pre><code># client_id:key pairs, comma separated; keys need 24+ characters
+          <pre><code data-lang="bash"># client_id:key pairs, comma separated; keys need 24+ characters
 export API_KEYS="alice:$(openssl rand -hex 16),bob:$(openssl rand -hex 16)"
 echo "$API_KEYS"          # hand each client its own key
 uv run uvicorn --factory sandbox_runner.api:app_from_env</code></pre>
@@ -210,7 +281,7 @@ console.log(result.stdout);</code></pre>
           </div>
           <div class="mini-card">
             <h3>Bash works the same way</h3>
-            <pre class="inline-code"><code>{"language": "bash", "code": "echo $((6 * 7))"}</code></pre>
+            <pre class="inline-code"><code data-lang="json">{"language": "bash", "code": "echo $((6 * 7))"}</code></pre>
           </div>
         </div>
       </section>
@@ -223,7 +294,7 @@ console.log(result.stdout);</code></pre>
         </div>
         <div class="response-card">
           <div class="code-bar"><span>Response</span><span class="status ok">200 OK</span></div>
-          <pre><code>{
+          <pre><code data-lang="json">{
   "run_id": "4f2c9b1e0a7d4c3b9e8f6a5d2c1b0a99",
   "stdout": "42\n",
   "stderr": "",
@@ -339,7 +410,7 @@ for await (const chunk of response.body) {
         </div>
         <div class="response-card">
           <div class="code-bar"><span>What arrives, one event at a time</span></div>
-          <pre><code>event: stdout
+          <pre><code data-lang="sse">event: stdout
 data: {"text": "0\n"}
 
 event: stdout
@@ -454,9 +525,23 @@ print(run("print('hello')")["stdout"])</code></pre>
     </main>
   </div>
 
+  <section class="container">
+    <div class="cta">
+      <div>
+        <h2>Ready to run something?</h2>
+        <p>Try the attack presets in the playground, or download the OpenAPI schema to
+          generate a client in your language.</p>
+      </div>
+      <div class="cta-actions">
+        <a class="btn btn-primary" href="/">Open the playground</a>
+        <a class="btn btn-ghost" href="/openapi.json" download>Download openapi.json</a>
+      </div>
+    </div>
+  </section>
+
   <footer class="footer">
     <div class="container">
-      <span>py-sandbox-runner · every run in a fresh container, removed afterwards</span>
+      <span class="footer-brand"><img src="/static/botanu-mark.png" alt="" width="22" height="22">Sandbox Runner · built by Botanu Inc.</span>
       <nav aria-label="Footer">
         <a href="/">Playground</a>
         <a href="/openapi.json">OpenAPI JSON</a>

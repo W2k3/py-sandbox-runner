@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Playground: no placeholder dashes. Result tiles start at `0`, "Stopped by"
   reads "No limit reached" for a normal run, a killed run shows its exit code as
   "None (killed)" and unmeasured memory as "Not measured". The hero pill is gone.
+- Branding: the Botanu Inc. emblem replaces the shield logo in the nav, footer
+  and favicon ("Sandbox Runner by Botanu"). The playground nav no longer has a
+  separate "Docs" button (API Reference is already in the menu).
+- `/docs` look: split hero with a request/response window, feature cards,
+  "Endpoints at a glance", a timeline joining the steps, macOS-style code
+  windows with syntax highlighting, and a closing call to action.
 
 ## [0.2.0] - 2026-12-07
 
