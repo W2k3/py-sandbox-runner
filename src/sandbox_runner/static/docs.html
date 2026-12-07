@@ -434,54 +434,19 @@ data: {"run_id": "...", "termination_reason": "completed", "exit_code": 0, ...}<
       <section class="step-section" id="step-7">
         <div class="step-head"><span class="step-num">7</span>
           <div><h2>Handle errors and limits</h2>
-            <p>Every status code falls into one of three cases. Each one tells you what to do next.</p></div>
+            <p>Each status code tells you exactly what to do next.</p></div>
         </div>
-        <!-- Grouped by what the caller should do next, not by number. -->
-        <div class="outcomes">
-          <article class="outcome-card">
-            <span class="outcome-label">It ran</span>
-            <h3>Read the result</h3>
-            <p class="outcome-lead">The status only says the sandbox did its job. How your code
-              ended is in the body.</p>
-            <ul class="outcome-rows">
-              <li><code class="code">200</code>
-                <div><b>The run finished</b>
-                  <span>Check <code>termination_reason</code>: a timeout is still 200.</span></div></li>
-            </ul>
-          </article>
-
-          <article class="outcome-card">
-            <span class="outcome-label">Fix the request</span>
-            <h3>Don’t retry as is</h3>
-            <p class="outcome-lead">The same request will fail again. Change it, then send it.</p>
-            <ul class="outcome-rows">
-              <li><code class="code">401</code>
-                <div><b>Missing or wrong key</b>
-                  <span>Add the <code>Authorization</code> header with your key.</span></div></li>
-              <li><code class="code">413</code>
-                <div><b>Body over 128 KiB</b>
-                  <span>Send at most 64 KiB of code.</span></div></li>
-              <li><code class="code">422</code>
-                <div><b>Invalid body</b>
-                  <span>Fix the field named in <code>detail[].loc</code>.</span></div></li>
-            </ul>
-          </article>
-
-          <article class="outcome-card">
-            <span class="outcome-label">Wait, then retry</span>
-            <h3>Try again later</h3>
-            <p class="outcome-lead">Nothing is wrong with the request. The server needs a
-              moment.</p>
-            <ul class="outcome-rows">
-              <li><code class="code">429</code>
-                <div><b>Too busy, or over your limit</b>
-                  <span>Wait the <code>Retry-After</code> seconds.</span></div></li>
-              <li><code class="code">503</code>
-                <div><b>Sandbox unavailable</b>
-                  <span>Retry later; <code>/readyz</code> says why.</span></div></li>
-            </ul>
-          </article>
-        </div>
+        <table class="doc-table status-table">
+          <thead><tr><th>Status</th><th>Meaning</th><th>What to do</th></tr></thead>
+          <tbody>
+            <tr><td><span class="status">200</span></td><td>The run finished (in any way).</td><td>Read <code>termination_reason</code>.</td></tr>
+            <tr><td><span class="status">401</span></td><td>Missing or wrong API key.</td><td>Check the <code>Authorization: Bearer</code> header.</td></tr>
+            <tr><td><span class="status">413</span></td><td>The request body is larger than 128 KiB.</td><td>Send less code (at most 64 KiB).</td></tr>
+            <tr><td><span class="status">422</span></td><td>The body is invalid: unknown language, empty code, code over 64 KiB, or an extra field.</td><td>Fix the field named in <code>detail[].loc</code>.</td></tr>
+            <tr><td><span class="status">429</span></td><td>Too many runs at once, or too many per minute.</td><td>Wait the number of seconds in the <code>Retry-After</code> header, then retry.</td></tr>
+            <tr><td><span class="status">503</span></td><td>The sandbox infrastructure is unavailable.</td><td>Retry later; check <code>/readyz</code>.</td></tr>
+          </tbody>
+        </table>
         <div class="code-card">
           <div class="code-bar"><span>Python: retry politely on 429</span></div>
           <pre><code data-run="python">import time

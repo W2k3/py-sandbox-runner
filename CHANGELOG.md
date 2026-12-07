@@ -15,8 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`#e4f0f1`), stronger borders and darker text; the FAQ cards get a closed
   frame with a brand-coloured top edge instead of fading out.
 - Status codes and run results are plain text everywhere: no coloured chips
-  behind `200`, `401`, `503` and so on (step 7, the response windows, running
-  text) and no per-reason colours on `completed`, `timeout`, `oom_killed` or
+  behind `200`, `401`, `503` and so on (the step 7 status table, the response
+  windows, running text) and no per-reason colours on `completed`, `timeout`, `oom_killed` or
+  `error` in the guide and the playground record.
+- Light mode is firmer: white page and cards, bands in the logo's mist
+  (`#e4f0f1`), stronger borders and darker text; the FAQ cards get a closed
+  frame with a brand-coloured top edge instead of fading out.
+- Status codes and run results are plain text everywhere: no coloured chips
+  behind `200`, `401`, `503` and so on (the step 7 status table, the response
+  windows, running text) and no per-reason colours on `completed`, `timeout`, `oom_killed` or
   `error` in the guide and the playground record.
 - `/docs` "Handle errors and limits": the status table is now three cards, one
   per case ("It ran", "Fix the request", "Wait, then retry"). Each status code
