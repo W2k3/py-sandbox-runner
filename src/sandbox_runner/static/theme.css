@@ -183,18 +183,6 @@ code, pre, kbd, samp {
   background: #e3eff0;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 6px 18px -8px rgba(16, 193, 223, 0.55);
 }
-.brand-text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.15;
-}
-.brand small {
-  font-family: var(--font-body);
-  font-weight: 500;
-  font-size: 11.5px;
-  letter-spacing: 0.02em;
-  color: var(--muted);
-}
 .footer-brand {
   display: inline-flex;
   align-items: center;
