@@ -62,6 +62,7 @@ class _Outcome:
     stderr_truncated: bool = False
     duration_ms: int = 0
     memory_peak_bytes: int | None = None
+    oom_kills: int | None = None  # the cgroup's own counter, from the probe
 
 
 class Executor:
@@ -112,8 +113,8 @@ class Executor:
                 self._wait(container, limits, outcome)
                 for reader in readers:  # logs end when the container stops
                     reader.join(_STREAM_JOIN_TIMEOUT_S)
-                self._check_oom(container, outcome)
                 self._collect_output(container, limits, outcome)
+                self._check_oom(container, outcome)
         except errors.DockerException as exc:
             logger.exception(
                 "docker failure for run %s", run_id, extra={"fields": {"run_id": run_id}}
@@ -333,8 +334,15 @@ class Executor:
         outcome.duration_ms = telemetry.elapsed_ms(started)
 
     def _check_oom(self, container: Container, outcome: _Outcome) -> None:
-        """Mark the run ``oom_killed`` if the kernel killed it (timeout takes precedence)."""
+        """Mark the run ``oom_killed`` if the kernel killed it (timeout takes precedence).
+
+        Either source is enough: Docker's flag, or the cgroup's ``oom_kill`` counter
+        reported by the probe (Docker's flag can lag behind the exit).
+        """
         if outcome.reason is TerminationReason.TIMEOUT:
+            return
+        if outcome.oom_kills:
+            outcome.reason = TerminationReason.OOM_KILLED
             return
         container.reload()
         if container.attrs["State"].get("OOMKilled"):
@@ -354,12 +362,12 @@ class Executor:
             container.logs(stdout=False, stderr=True, stream=True),
             cap + telemetry.MARKER_RESERVE,
         )
-        stderr, outcome.memory_peak_bytes = telemetry.split_peak_marker(
+        stderr, outcome.memory_peak_bytes, outcome.oom_kills = telemetry.split_peak_marker(
             telemetry.decode_output(err, truncated=err_over)
         )
         if err_over:  # the marker is past what we read: fetch just the last line
             last = container.logs(stdout=False, stderr=True, tail=1)
-            _, outcome.memory_peak_bytes = telemetry.split_peak_marker(
+            _, outcome.memory_peak_bytes, outcome.oom_kills = telemetry.split_peak_marker(
                 "\n" + telemetry.decode_output(last, truncated=False)
             )
         outcome.stderr, outcome.stderr_truncated = telemetry.cap_text(stderr, cap)

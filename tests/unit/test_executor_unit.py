@@ -19,10 +19,14 @@ PY_REQUEST = ExecuteRequest(language=Language.PYTHON, code="print('hi')")
 
 
 def set_output(
-    container: mock.MagicMock, stdout: bytes = b"", stderr: bytes = b"", peak: int | None = 1024
+    container: mock.MagicMock,
+    stdout: bytes = b"",
+    stderr: bytes = b"",
+    peak: int | None = 1024,
+    oom_kills: int = 0,
 ) -> None:
     """Make the mock's logs() behave like Docker's: streams in chunks, or tail lines."""
-    marker = f"\n{telemetry.PEAK_MARKER}{'' if peak is None else peak}\n".encode()
+    marker = f"\n{telemetry.PEAK_MARKER}{'' if peak is None else peak}:{oom_kills}\n".encode()
     streams = {True: stdout, False: stderr + marker}
 
     def logs(
@@ -184,6 +188,19 @@ def test_oom_killed_container_maps_to_oom_killed(
     result = executor.execute(PY_REQUEST)
     assert result.termination_reason is TerminationReason.OOM_KILLED
     assert result.exit_code == 137
+
+
+def test_oom_detected_from_kernel_counter_when_docker_flag_is_late(
+    executor: Executor, container: mock.MagicMock
+) -> None:
+    """CI flake: exit 137, peak == limit, but State.OOMKilled still False."""
+    container.wait.return_value = {"StatusCode": 137}
+    container.attrs = {"State": {"OOMKilled": False}}
+    set_output(container, stderr=b"Killed\n", peak=134217728, oom_kills=1)
+    result = executor.execute(PY_REQUEST)
+    assert result.termination_reason is TerminationReason.OOM_KILLED
+    assert result.memory_peak_bytes == 134217728
+    assert result.stderr == "Killed\n"
 
 
 def test_timeout_takes_precedence_over_oom(executor: Executor, container: mock.MagicMock) -> None:

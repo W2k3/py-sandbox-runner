@@ -38,3 +38,8 @@ end-to-end latency (Phase 9).
   `stdout_truncated=false` (a flaky `test_output_flood_is_contained`). Keeping one
   rotated file guarantees at least 4 MiB is readable.
 - A multi-byte UTF-8 character cut by the cap is dropped; invalid bytes become U+FFFD.
+- v2: the probe also reports the cgroup's `oom_kill` counter (`memory.events`) on the
+  same line, `__SANDBOX_MEMORY_PEAK__=<peak>:<oom_kills>`. A run is `oom_killed` if
+  that counter is non-zero **or** Docker's `State.OOMKilled` is set: Docker's flag
+  comes from an event that can be processed after the exit, and CI once reported a
+  kernel OOM kill (exit 137, peak = limit) as `completed`.

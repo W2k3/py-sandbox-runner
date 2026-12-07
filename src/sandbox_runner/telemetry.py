@@ -19,13 +19,19 @@ MARKER_RESERVE = 64
 
 # Only shell builtins run after the user's code ("$@"): after a fork bomb the pids
 # limit is exhausted, and `cat` or `$(...)` would need a new process.
+# Also reports the kernel's own oom_kill counter: Docker's OOMKilled flag comes from
+# an event that can arrive after the exit is processed (seen as a CI flake).
 _PROBE_SCRIPT = (
-    '"$@"; rc=$?; peak=; '
+    '"$@"; rc=$?; peak=; oom=; '
     "read -r peak 2>/dev/null </sys/fs/cgroup/memory.peak; "
-    f"printf '\\n%s%s\\n' '{PEAK_MARKER}' \"$peak\" >&2; "
+    "while read -r key value; do "
+    '[ "$key" = oom_kill ] && oom=$value; '
+    "done 2>/dev/null </sys/fs/cgroup/memory.events; "
+    f"printf '\\n%s%s:%s\\n' '{PEAK_MARKER}' \"$peak\" \"$oom\" >&2; "
     'exit "$rc"'
 )
-_MARKER_AT_END = re.compile(rf"\n{re.escape(PEAK_MARKER)}(\d*)\n\Z")
+# "<peak>:<oom_kills>"; v0.1.0 printed "<peak>" only, still accepted.
+_MARKER_AT_END = re.compile(rf"\n{re.escape(PEAK_MARKER)}(\d*)(?::(\d*))?\n\Z")
 
 
 def with_memory_probe(command: list[str]) -> list[str]:
@@ -37,17 +43,17 @@ def with_memory_probe(command: list[str]) -> list[str]:
     return ["sh", "-c", _PROBE_SCRIPT, "sandbox", *command]
 
 
-def split_peak_marker(stderr: str) -> tuple[str, int | None]:
-    """Remove the trailing marker line from ``stderr``; return (stderr, peak bytes).
+def split_peak_marker(stderr: str) -> tuple[str, int | None, int | None]:
+    """Remove the trailing marker line; return (stderr, peak bytes, kernel OOM kills).
 
-    Only a marker at the very end counts. A missing or empty marker (killed at the
-    deadline, or ``memory.peak`` unreadable) gives ``None``.
+    Only a marker at the very end counts. A missing marker (killed at the deadline)
+    or an unreadable cgroup file gives ``None`` for that value.
     """
     match = _MARKER_AT_END.search(stderr)
     if match is None:
-        return stderr, None
-    peak = int(match.group(1)) if match.group(1) else None
-    return stderr[: match.start()], peak
+        return stderr, None, None
+    peak, oom_kills = (int(g) if g else None for g in match.group(1, 2))
+    return stderr[: match.start()], peak, oom_kills
 
 
 class MarkerFilter:
@@ -74,11 +80,11 @@ class MarkerFilter:
         self._pending = buffer[hold_from:]
         return buffer[:hold_from]
 
-    def finish(self) -> tuple[str, int | None]:
-        """Return the held-back text without the marker, and the peak bytes."""
-        rest, peak = split_peak_marker(self._pending)
+    def finish(self) -> tuple[str, int | None, int | None]:
+        """Return the held-back text without the marker, the peak and OOM kills."""
+        result = split_peak_marker(self._pending)
         self._pending = ""
-        return rest, peak
+        return result
 
 
 def _last_newlines(text: str, count: int) -> list[int]:
@@ -99,7 +105,7 @@ def _could_be_marker(suffix: str) -> bool:
         return PEAK_MARKER.startswith(rest)
     return (
         rest.startswith(PEAK_MARKER)
-        and re.fullmatch(r"\d*\n?", rest[len(PEAK_MARKER) :]) is not None
+        and re.fullmatch(r"\d*(:\d*)?\n?", rest[len(PEAK_MARKER) :]) is not None
     )
 
 

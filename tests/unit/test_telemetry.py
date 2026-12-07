@@ -23,20 +23,23 @@ def test_probe_script_uses_only_builtins_after_user_code() -> None:
 @pytest.mark.parametrize(
     ("stderr", "expected"),
     [
-        (f"\n{telemetry.PEAK_MARKER}1234\n", ("", 1234)),
-        (f"oops\n\n{telemetry.PEAK_MARKER}99\n", ("oops\n", 99)),
-        (f"no newline\n{telemetry.PEAK_MARKER}7\n", ("no newline", 7)),
-        (f"\n{telemetry.PEAK_MARKER}\n", ("", None)),  # memory.peak unreadable
-        ("killed before marker", ("killed before marker", None)),
+        (f"\n{telemetry.PEAK_MARKER}1234\n", ("", 1234, None)),  # v1 format still parses
+        (f"oops\n\n{telemetry.PEAK_MARKER}99:0\n", ("oops\n", 99, 0)),
+        (f"no newline\n{telemetry.PEAK_MARKER}7:0\n", ("no newline", 7, 0)),
+        (f"Killed\n{telemetry.PEAK_MARKER}134217728:1\n", ("Killed", 134217728, 1)),
+        (f"\n{telemetry.PEAK_MARKER}:\n", ("", None, None)),  # cgroup files unreadable
+        (f"\n{telemetry.PEAK_MARKER}55:\n", ("", 55, None)),
+        (f"\n{telemetry.PEAK_MARKER}\n", ("", None, None)),
+        ("killed before marker", ("killed before marker", None, None)),
     ],
 )
-def test_split_peak_marker(stderr: str, expected: tuple[str, int | None]) -> None:
+def test_split_peak_marker(stderr: str, expected: tuple[str, int | None, int | None]) -> None:
     assert telemetry.split_peak_marker(stderr) == expected
 
 
 def test_marker_earlier_in_stderr_is_left_alone() -> None:
     forged = f"\n{telemetry.PEAK_MARKER}1\nreal error\n"
-    assert telemetry.split_peak_marker(forged) == (forged, None)
+    assert telemetry.split_peak_marker(forged) == (forged, None, None)
 
 
 def test_read_capped_under_limit_is_not_truncated() -> None:
@@ -87,7 +90,7 @@ M = telemetry.PEAK_MARKER
 def stream(chunks: list[str]) -> tuple[str, int | None, list[str]]:
     f = telemetry.MarkerFilter()
     emitted = [f.feed(c) for c in chunks]
-    tail, peak = f.finish()
+    tail, peak, _oom_kills = f.finish()
     emitted.append(tail)
     return "".join(emitted), peak, emitted
 
@@ -120,6 +123,13 @@ def test_no_marker_when_killed() -> None:
 
 @pytest.mark.parametrize("cut", range(1, 30))
 def test_any_chunking_gives_the_same_result(cut: int) -> None:
-    whole = f"x\ny\n{M}999\n"
+    whole = f"x\ny\n{M}999:1\n"
     chunks = [whole[i : i + cut] for i in range(0, len(whole), cut)]
     assert stream(chunks)[:2] == ("x\ny", 999)
+
+
+def test_probe_reports_kernel_oom_kill_counter() -> None:
+    """Docker's OOMKilled flag can arrive late; the cgroup's own counter cannot."""
+    script = telemetry.with_memory_probe(["true"])[2]
+    assert "/sys/fs/cgroup/memory.events" in script
+    assert "oom_kill" in script
