@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>API Reference · py-sandbox-runner</title>
   <link rel="icon" href="/static/favicon.png" type="image/png">
-  <link rel="preload" href="/static/fonts/inter-latin-var.woff2"
+  <link rel="preload" href="/static/fonts/dm-sans-latin-var.woff2"
         as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/static/fonts/poppins-latin-600.woff2"
+  <link rel="preload" href="/static/fonts/dm-serif-display-latin-400.woff2"
         as="font" type="font/woff2" crossorigin>
   <!-- Swagger UI pinned to 5.36.0 with Subresource Integrity: a changed file is refused. -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui.css"
@@ -40,11 +40,10 @@
   </header>
 
   <section class="docs-hero">
-    <div class="hero-bg" aria-hidden="true"></div>
     <div class="container hero-grid">
       <div class="hero-copy">
-        <span class="eyebrow"><b>API</b> Developer guide</span>
-        <h1>Run untrusted code <span class="gradient-text">with one HTTP call</span></h1>
+        <span class="eyebrow">API reference · Developer guide</span>
+        <h1 class="display">Run untrusted code <em>with one HTTP call.</em></h1>
         <p class="lead">Send Python or Bash code, get back its output, exit code, run time,
           memory use and the reason it ended. Every request runs in a brand-new, locked-down
           container that is destroyed afterwards.</p>
@@ -61,7 +60,6 @@
 
       <figure class="hero-demo" aria-label="An example request and its response">
         <div class="demo-bar">
-          <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
           <span class="demo-title"><b class="m-post">POST</b> /v1/execute</span>
         </div>
         <div class="demo-body">
@@ -533,20 +531,41 @@ print(run("print('hello')")["stdout"])</code></pre>
           generate a client in your language.</p>
       </div>
       <div class="cta-actions">
-        <a class="btn btn-primary" href="/">Open the playground</a>
-        <a class="btn btn-ghost" href="/openapi.json" download>Download openapi.json</a>
+        <a class="btn btn-dark" href="/">Open the playground</a>
+        <a class="btn btn-outline-ink" href="/openapi.json" download>Download openapi.json</a>
       </div>
     </div>
   </section>
 
   <footer class="footer">
     <div class="container">
-      <span class="footer-brand"><img src="/static/botanu-mark.png" alt="" width="22" height="22">Sandbox Runner · built by Botanu Inc.</span>
-      <nav aria-label="Footer">
-        <a href="/">Playground</a>
-        <a href="/openapi.json">OpenAPI JSON</a>
-        <a href="/healthz">Health</a>
-      </nav>
+      <div class="footer-grid">
+        <div>
+          <h2>Start with <em>one command.</em></h2>
+          <p>Build the sandbox image once, then start the API on your machine.</p>
+          <pre><code>uv run uvicorn --factory sandbox_runner.api:app_from_env</code></pre>
+        </div>
+        <div>
+          <h3>Explore</h3>
+          <ul>
+            <li><a href="/">Playground</a></li>
+            <li><a href="/docs">API reference</a></li>
+            <li><a href="/openapi.json">OpenAPI schema</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Status</h3>
+          <ul>
+            <li><a href="/healthz">Health</a></li>
+            <li><a href="/readyz">Readiness</a></li>
+            <li><a href="/metrics">Metrics</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-base">
+        <span class="footer-brand"><img src="/static/botanu-mark.png" alt="" width="22" height="22">Sandbox Runner, built by Botanu Inc.</span>
+        <span>Every run in a fresh container, removed afterwards.</span>
+      </div>
     </div>
   </footer>
 </body>

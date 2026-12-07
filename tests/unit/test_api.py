@@ -281,9 +281,10 @@ def test_playground_page_is_served_at_root(client: TestClient) -> None:
         "favicon.png",
         "docs.css",
         "docs.js",
-        "fonts/inter-latin-var.woff2",
-        "fonts/poppins-latin-600.woff2",
-        "fonts/OFL-Inter.txt",
+        "fonts/dm-sans-latin-var.woff2",
+        "fonts/dm-serif-display-latin-400.woff2",
+        "fonts/OFL-DMSans.txt",
+        "fonts/OFL-DMSerifDisplay.txt",
     ],
 )
 def test_playground_assets_are_served(client: TestClient, asset: str) -> None:

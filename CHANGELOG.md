@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/docs` look: split hero with a request/response window, feature cards,
   "Endpoints at a glance", a timeline joining the steps, macOS-style code
   windows with syntax highlighting, and a closing call to action.
+- New visual language for both pages, built around how a visitor decides to
+  trust the runner: the promise and a three-step "how a run works", attack cards
+  (the chosen one turns solid teal), a console with a teal brief, the editor and
+  a black verdict panel that says in plain words what happened and which limit
+  stepped in ("Attack contained", "Attack stopped"), the session record, the
+  eight layers, and the questions developers ask before integrating. Display
+  serif (DM Serif Display) with a geometric sans (DM Sans), one teal accent on
+  navy, square buttons, angled section bands, a light footer; no gradients,
+  glows or emoji icons. Inter and Poppins were removed.
 
 ## [0.2.0] - 2026-12-07
 

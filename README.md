@@ -156,7 +156,7 @@ knows nothing about HTTP; the API never imports the Docker SDK.
 | `api.py` | FastAPI app factory, concurrency cap, health checks, audit log |
 | `logging_config.py` | JSON logs to stdout |
 | `api_docs.py` | OpenAPI description, documented errors and the `/docs` security policy (page: `static/docs.html`) |
-| `static/` | the playground and API-reference theme (plain HTML/CSS/JS, strict CSP; Inter and Poppins fonts self-hosted under SIL OFL) |
+| `static/` | the playground and API-reference theme (plain HTML/CSS/JS, strict CSP; DM Serif Display and DM Sans fonts self-hosted under SIL OFL) |
 
 Design decisions are recorded in [`docs/decisions/`](docs/decisions/).
 

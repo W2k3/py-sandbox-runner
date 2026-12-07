@@ -17,19 +17,6 @@ html {
   overflow: hidden;
   isolation: isolate;
 }
-/* faint grid and two coloured glows behind the hero */
-.hero-bg {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background:
-    radial-gradient(600px 340px at 85% 10%, rgba(16, 193, 223, 0.22), transparent 70%),
-    radial-gradient(520px 300px at 5% 0%, rgba(126, 103, 244, 0.16), transparent 70%),
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 44px 44px,
-    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 44px 44px;
-  -webkit-mask-image: linear-gradient(#000 55%, transparent);
-  mask-image: linear-gradient(#000 55%, transparent);
-}
 .hero-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
@@ -91,19 +78,9 @@ html {
   position: relative;
   margin: 0;
   border-radius: var(--radius-lg);
-  background: linear-gradient(180deg, #1d2125, #111316);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(41, 221, 255, 0.06);
-}
-.hero-demo::before {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--grad-hero);
-  opacity: 0.28;
-  filter: blur(36px);
+  background: #000;
+  border: 0;
+  border-top: 3px solid var(--accent);
 }
 .demo-bar {
   display: flex;
@@ -112,18 +89,6 @@ html {
   padding: 14px 18px;
   border-bottom: 1px solid var(--border);
 }
-.dots {
-  display: flex;
-  gap: 7px;
-}
-.dots i {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: #ff5f57;
-}
-.dots i:nth-child(2) { background: #febc2e; }
-.dots i:nth-child(3) { background: #28c840; }
 .demo-title {
   color: var(--text-2);
   font: 500 13px var(--font-mono);
@@ -236,17 +201,17 @@ html {
 .feature {
   padding: 22px;
   border-radius: var(--radius-lg);
-  background: linear-gradient(180deg, var(--surface-2), var(--surface));
-  border: 1px solid var(--border);
-  transition: transform 0.2s, border-color 0.2s;
+  padding-left: 0;
+  background: none;
+  border: 0;
 }
-.feature:hover {
-  transform: translateY(-3px);
-  border-color: var(--border-strong);
-}
+
 .feature h3 {
-  margin-top: 16px;
-  font-size: 17px;
+  margin-top: 14px;
+  color: var(--accent);
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
 }
 .feature p {
   margin: 6px 0 0;
@@ -255,25 +220,18 @@ html {
   line-height: 1.6;
 }
 .f-icon {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  display: block;
+  color: var(--text);
 }
 .f-icon svg {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.8;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.f1 { background: rgba(41, 221, 255, 0.14); color: var(--cyan); }
-.f2 { background: rgba(246, 192, 87, 0.14); color: var(--warn); }
-.f3 { background: rgba(149, 228, 183, 0.14); color: var(--mint); }
-.f4 { background: rgba(175, 103, 246, 0.16); color: #c99bff; }
 
 .endpoints {
   margin-top: 20px;
@@ -383,14 +341,13 @@ html {
   content: counter(toc);
   min-width: 14px;
   color: var(--muted);
-  font: 600 13px var(--font-display);
+  font: 700 12px var(--font-body);
 }
 .toc li a:hover {
   color: var(--text);
 }
 .toc li a.active {
   border-left-color: var(--cyan);
-  background: linear-gradient(90deg, rgba(41, 221, 255, 0.1), transparent);
   color: var(--text);
 }
 .toc li a.active::before {
@@ -428,16 +385,16 @@ html {
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: 12px;
-  background: var(--grad-primary);
-  color: #04121c;
-  font: 700 17px var(--font-display);
-  box-shadow: 0 8px 24px -10px rgba(41, 221, 255, 0.6);
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--accent);
+  font: 700 14px var(--font-body);
 }
 .step-head h2,
 .plain-head {
   margin: 0;
-  font-size: 26px;
+  font-size: 32px;
   letter-spacing: -0.01em;
 }
 .step-head p,
@@ -791,7 +748,7 @@ html {
   border-radius: 50%;
   background: var(--surface-3);
   color: var(--cyan);
-  font: 600 13px var(--font-display);
+  font: 700 12px var(--font-body);
 }
 .howto b {
   color: var(--text);
@@ -877,7 +834,7 @@ html {
   top: 92px;
   bottom: -36px;
   width: 2px;
-  background: linear-gradient(rgba(41, 221, 255, 0.55), rgba(41, 221, 255, 0.06));
+  background: var(--border-strong);
 }
 .step-section:first-child::before {
   top: 60px;
@@ -902,18 +859,6 @@ html {
 
 /* ------------------------------------------------------------------ code windows */
 
-.code-card .code-bar::before,
-.response-card .code-bar::before,
-.tab-list::before {
-  content: "";
-  flex: none;
-  width: 10px;
-  height: 10px;
-  margin-right: 34px;
-  border-radius: 50%;
-  background: #ff5f57;
-  box-shadow: 16px 0 #febc2e, 32px 0 #28c840;
-}
 .code-bar {
   justify-content: flex-start;
 }
@@ -923,9 +868,6 @@ html {
 .tab-list {
   align-items: center;
   padding: 0 8px 0 16px;
-}
-.tab-list::before {
-  margin-right: 30px;
 }
 .tab-list button {
   padding: 12px 14px 10px;
@@ -956,20 +898,19 @@ html {
   margin: 8px 0 72px;
   padding: 40px 44px;
   border-radius: var(--radius-lg);
-  background:
-    radial-gradient(400px 200px at 90% 0%, rgba(41, 221, 255, 0.25), transparent 70%),
-    radial-gradient(400px 220px at 0% 100%, rgba(126, 103, 244, 0.22), transparent 70%),
-    var(--surface);
-  border: 1px solid var(--border-strong);
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 0;
   overflow: hidden;
 }
 .cta h2 {
-  font-size: clamp(22px, 3vw, 30px);
+  color: var(--accent-ink);
+  font-size: clamp(28px, 3.4vw, 38px);
 }
 .cta p {
   max-width: 560px;
   margin: 8px 0 0;
-  color: var(--text-2);
+  color: var(--accent-ink);
   line-height: 1.6;
 }
 .cta-actions {
@@ -1181,7 +1122,7 @@ html {
 .swagger-ui .opblock-tag {
   padding: 0 4px 12px;
   border-bottom: 1px solid var(--border);
-  font: 600 22px var(--font-display);
+  font: 400 26px var(--font-display);
 }
 .swagger-ui .opblock-tag:hover {
   background: none;
@@ -1236,7 +1177,7 @@ html {
   border-bottom: 1px solid var(--border);
 }
 .swagger-ui .opblock .opblock-section-header h4 {
-  font-family: var(--font-display);
+  font-family: var(--font-body);
   font-weight: 600;
 }
 .swagger-ui .opblock-body,
@@ -1280,7 +1221,7 @@ html {
   background: var(--grad-purple);
 }
 .swagger-ui .opblock.opblock-delete .opblock-summary-method {
-  background: linear-gradient(135deg, #ea3895 0%, #ef6780 100%);
+  background: var(--danger);
 }
 
 /* ------------------------------------------------------------------ swagger: parameters + bodies */
@@ -1406,7 +1347,7 @@ html {
 }
 .swagger-ui section.models h4 {
   padding: 4px 6px;
-  font: 600 20px var(--font-display);
+  font: 400 24px var(--font-display);
 }
 .swagger-ui section.models h4 svg {
   fill: var(--text-2);
@@ -1427,7 +1368,7 @@ html {
   background: transparent;
 }
 .swagger-ui .model-title {
-  font: 600 15px var(--font-display);
+  font: 700 14px var(--font-body);
 }
 .swagger-ui .model,
 .swagger-ui .model .property,
@@ -1456,7 +1397,6 @@ html {
 
 .swagger-ui .dialog-ux .backdrop-ux {
   background: rgba(6, 8, 10, 0.72);
-  backdrop-filter: blur(4px);
 }
 .swagger-ui .dialog-ux .modal-ux {
   border-radius: var(--radius-lg);
@@ -1468,7 +1408,7 @@ html {
   border-bottom: 1px solid var(--border);
 }
 .swagger-ui .dialog-ux .modal-ux-header h3 {
-  font: 600 18px var(--font-display);
+  font: 400 22px var(--font-display);
 }
 .swagger-ui .dialog-ux .modal-ux-header .close-modal svg {
   fill: var(--text-2);
@@ -1518,7 +1458,7 @@ html {
   border: 0;
   box-shadow: none;
   color: var(--text);
-  font-family: var(--font-display);
+  font-family: var(--font-body);
 }
 .swagger-ui section.models .model-container .model-box {
   padding: 10px 6px;
@@ -1564,8 +1504,8 @@ html {
 .swagger-ui .json-schema-2020-12__title,
 .swagger-ui .json-schema-2020-12-property .json-schema-2020-12__title {
   color: var(--text) !important;
-  font-family: var(--font-display) !important;
-  font-weight: 600 !important;
+  font-family: var(--font-body) !important;
+  font-weight: 700 !important;
 }
 .swagger-ui section.models .json-schema-2020-12-head > .json-schema-2020-12-accordion .json-schema-2020-12__title {
   font-size: 15px !important;
@@ -1601,4 +1541,13 @@ html {
 }
 .swagger-ui .json-schema-2020-12-accordion svg path {
   fill: var(--text-2) !important;
+}
+
+/* outline button on the accent block */
+.btn-outline-ink {
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
+}
+.btn-outline-ink:hover {
+  background: rgba(6, 35, 31, 0.08);
 }

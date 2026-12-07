@@ -111,15 +111,50 @@ async function checkReady() {
   }
 }
 
-function loadPreset(preset) {
+function loadPreset(preset, { scroll = false } = {}) {
   activePreset = preset;
   $("language").value = preset.language;
   syncFilename();
   $("code").value = preset.code;
+  $("preset-title").textContent = preset.label;
   $("explain").textContent = preset.control === null
-    ? preset.attack : `${preset.attack} Blocked by: ${preset.control}.`;
-  document.querySelectorAll(".presets button").forEach((b) =>
+    ? preset.attack : `${preset.attack} What should stop it: ${preset.control}.`;
+  document.querySelectorAll(".attack").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.id === preset.id)));
+  if (scroll) {
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    $("console").scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+  }
+}
+
+// The verdict is the payoff of a run: say plainly what happened and what stepped in.
+const LIMIT_TEXT = {
+  timeout: "the 5 s deadline",
+  oom_killed: "the 128 MiB memory limit",
+};
+
+function setVerdict(headline, detail, tone) {
+  const verdict = $("verdict");
+  verdict.textContent = headline;
+  verdict.className = tone ? `verdict ${tone}` : "verdict";
+  $("verdict-detail").textContent = detail;
+}
+
+function showVerdict(result, preset) {
+  const reason = result.termination_reason;
+  const attack = preset && preset.control !== null;
+  if (reason === "error") {
+    setVerdict("The sandbox failed.", "An infrastructure error, not your code. Try again in a moment.", "bad");
+  } else if (reason in LIMIT_TEXT) {
+    setVerdict(attack ? "Attack stopped." : "Stopped by a limit.",
+      `Killed at ${LIMIT_TEXT[reason]}. The container is already gone.`, "stopped");
+  } else if (attack) {
+    setVerdict("Attack contained.", `It ran to the end and got nowhere: blocked by ${preset.control}.`, "good");
+  } else if (result.exit_code === 0) {
+    setVerdict("Ran cleanly.", "Finished on its own with exit code 0. No limit was needed.", "good");
+  } else {
+    setVerdict(`Exited with code ${result.exit_code}.`, "Your code finished on its own, with an error. Check stderr.", "stopped");
+  }
 }
 
 function setBadge(reason) {
@@ -191,6 +226,7 @@ async function run() {
   const preset = activePreset && activePreset.code === code ? activePreset : null;
   button.disabled = true;
   setBadge("running");
+  setVerdict("Running…", "A fresh container is starting for this run.", null);
   $("status").textContent = "Starting a fresh container…";
   try {
     const headers = { "Content-Type": "application/json" };
@@ -207,22 +243,27 @@ async function run() {
       : await response.json();
     if (response.status === 200 || response.status === 503) {
       showResult(body);
+      showVerdict(body, preset);
       $("status").textContent = `Run ${body.run_id.slice(0, 8)} finished (HTTP ${response.status}).`;
       const stoppedBy = preset && preset.control !== null
         ? preset.control : REASON_CONTROL[body.termination_reason];
       addLogRow(preset ? preset.label : "Custom code", body, stoppedBy);
     } else if (response.status === 401) {
-      $("status").textContent = "This server requires an API key: enter it above.";
+      setVerdict("Not run.", "This server needs an API key: enter it in the field above.", "bad");
+      $("status").textContent = "HTTP 401: missing or wrong API key.";
     } else if (response.status === 429) {
       const wait = response.headers.get("Retry-After") || "1";
-      $("status").textContent = `Busy or over your limit (${body.detail}). Retry in ${wait} s.`;
+      setVerdict("Not run yet.", `The server is busy or you hit your limit. Try again in ${wait} s.`, "stopped");
+      $("status").textContent = `HTTP 429: ${body.detail}`;
     } else {
       const detail = Array.isArray(body.detail)
         ? body.detail.map((d) => d.msg).join("; ") : body.detail;
-      $("status").textContent = `Request rejected (HTTP ${response.status}): ${detail}`;
+      setVerdict("Not run.", `The request was rejected: ${detail}`, "bad");
+      $("status").textContent = `HTTP ${response.status}`;
     }
   } catch (err) {
-    $("status").textContent = `Could not reach the API: ${err}`;
+    setVerdict("Not run.", "Could not reach the API. Is the server running?", "bad");
+    $("status").textContent = String(err);
   } finally {
     button.disabled = false;
     if ($("badge").textContent === "running") setBadge("idle");
@@ -230,14 +271,28 @@ async function run() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  // One card per preset: number, name, what it attempts, and a call to try it.
   const container = $("presets");
+  let attackNumber = 0;
   for (const preset of PRESETS) {
     const button = document.createElement("button");
     button.type = "button";
+    button.className = "attack";
     button.dataset.id = preset.id;
-    button.textContent = preset.label;
-    button.title = preset.attack;
-    button.addEventListener("click", () => loadPreset(preset));
+    const parts = [
+      ["attack-num", preset.control === null
+        ? "Baseline" : `Attack ${String(++attackNumber).padStart(2, "0")}`],
+      ["attack-title", preset.label],
+      ["attack-text", preset.attack],
+      ["attack-go", "Try it ›"],
+    ];
+    for (const [className, text] of parts) {
+      const el = document.createElement(className === "attack-text" ? "p" : "span");
+      el.className = className;
+      el.textContent = text;
+      button.append(el);
+    }
+    button.addEventListener("click", () => loadPreset(preset, { scroll: true }));
     container.append(button);
   }
   // Kept for this tab only; never in localStorage or the URL.
@@ -250,8 +305,9 @@ document.addEventListener("DOMContentLoaded", () => {
   $("code").addEventListener("input", () => {
     if (activePreset && $("code").value !== activePreset.code) {
       activePreset = null;
-      $("explain").textContent = "Custom code.";
-      document.querySelectorAll(".presets button").forEach((b) => b.setAttribute("aria-pressed", "false"));
+      $("preset-title").textContent = "Your code";
+      $("explain").textContent = "Custom code: run it to see what the sandbox allows.";
+      document.querySelectorAll(".attack").forEach((b) => b.setAttribute("aria-pressed", "false"));
     }
   });
   $("code").addEventListener("keydown", (e) => {

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Playground · py-sandbox-runner</title>
   <link rel="icon" href="/static/favicon.png" type="image/png">
-  <link rel="preload" href="/static/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/static/fonts/poppins-latin-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/dm-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/dm-serif-display-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/theme.css">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
@@ -29,126 +29,244 @@
     </div>
   </header>
 
+  <!-- 1. The promise, and how a run works: the visitor's first two questions. -->
   <section class="hero container">
-    <h1>Run untrusted code.<br><span class="gradient-text">Watch every attack get stopped.</span></h1>
-    <p class="lead">Execute Python or Bash in a throwaway container with no network, a read-only
-      filesystem and strict resource limits. Pick an attack below and see which control blocks it.</p>
-    <ul class="stats" aria-label="Limits per run">
-      <li><strong>5 s</strong><span>deadline</span></li>
-      <li><strong>128 MiB</strong><span>memory, no swap</span></li>
-      <li><strong>0.5</strong><span>vCPU</span></li>
-      <li><strong>64</strong><span>processes</span></li>
-      <li><strong>0</strong><span>network interfaces</span></li>
-    </ul>
+    <div class="hero-copy">
+      <span class="eyebrow">Sandbox Runner</span>
+      <h1 class="display">Run code you don’t trust. <em>Watch it stay contained.</em></h1>
+      <p class="lead">Every run gets a fresh, sealed container that is thrown away afterwards.
+        It is capped at <b>5 seconds</b>, <b>128 MiB</b> of memory, <b>64 processes</b> and
+        <b>no network</b>. Pick an attack below and see exactly which wall stops it.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#attacks">Choose an attack</a>
+        <a class="btn btn-ghost" href="/docs">Read the API guide</a>
+      </div>
+    </div>
+
+    <div class="hero-steps">
+      <span class="eyebrow">How a run works</span>
+      <ol class="stepper">
+        <li class="is-active">
+          <h3>Send code</h3>
+          <p>Python 3.12 or Bash, from the console below or one <code>POST /v1/execute</code>.</p>
+        </li>
+        <li>
+          <h3>It runs sealed off</h3>
+          <p>No network, a read-only disk, an unprivileged user and hard limits.</p>
+        </li>
+        <li>
+          <h3>You get a verdict</h3>
+          <p>Output, exit code, time, memory and the limit that ended the run.</p>
+        </li>
+      </ol>
+    </div>
   </section>
 
-  <main class="container workspace">
-    <section class="card editor" aria-labelledby="editor-title">
-      <div class="card-head">
-        <div>
-          <h2 id="editor-title">Try an attack</h2>
-          <p class="hint">Presets show real escape attempts. Or write your own code.</p>
+  <!-- 2. Choose, run, read the verdict: one band, top to bottom. -->
+  <section class="band" id="attacks" aria-labelledby="attacks-title">
+    <div class="container">
+      <div class="section-intro">
+        <span class="eyebrow">Choose an attack</span>
+        <h2 class="display" id="attacks-title">What do you want to <em>throw at it?</em></h2>
+        <p>Each card is a real escape or exhaustion attempt. Pick one, run it, then read the
+          verdict. Or start from the baseline and write your own.</p>
+      </div>
+
+      <div class="attacks" id="presets" role="group" aria-label="Attacks"></div>
+
+      <div class="console" id="console">
+        <div class="console-input">
+          <div class="brief">
+            <span class="brief-label">Selected</span>
+            <h3 id="preset-title">Baseline</h3>
+            <p class="explain" id="explain">Pick an attack, or write your own code.</p>
+            <div class="brief-controls">
+              <label class="select">
+                <span class="visually-hidden">Language</span>
+                <select id="language" aria-label="Language">
+                  <option value="python">Python 3.12</option>
+                  <option value="bash">Bash</option>
+                </select>
+              </label>
+              <input id="apikey" type="password" placeholder="API key (if required)" autocomplete="off" aria-label="API key">
+              <label class="switch">
+                <input id="stream" type="checkbox" checked>
+                <span class="track" aria-hidden="true"></span>
+                <span>Live output</span>
+              </label>
+              <button id="run" type="button" class="btn btn-dark run">Run it</button>
+            </div>
+          </div>
+          <div class="editor">
+            <div class="editor-bar">
+              <span id="filename">main.py</span>
+              <span class="kbd-hint"><kbd>⌘</kbd> / <kbd>Ctrl</kbd> + <kbd>Enter</kbd> runs</span>
+            </div>
+            <textarea id="code" spellcheck="false" aria-label="Code to run"></textarea>
+          </div>
+        </div>
+
+        <div class="console-output" aria-labelledby="verdict" aria-live="polite">
+          <div class="verdict-head">
+            <span class="brief-label">Verdict</span>
+            <span id="badge" class="badge">idle</span>
+          </div>
+          <p class="verdict" id="verdict">Waiting for your first run.</p>
+          <p class="verdict-detail" id="verdict-detail">The answer appears here: what happened,
+            and which limit stepped in.</p>
+
+          <dl class="metrics">
+            <div><dt>Exit code</dt><dd id="exit">0</dd></div>
+            <div><dt>Duration</dt><dd id="duration">0 ms</dd></div>
+            <div><dt>Memory peak</dt><dd id="memory">0 KiB</dd></div>
+          </dl>
+
+          <div class="stream-out">
+            <div class="term-head">stdout <span class="trunc" id="stdout-trunc" hidden>cut at 64 KiB</span></div>
+            <pre id="stdout" class="out"></pre>
+          </div>
+          <div class="stream-out">
+            <div class="term-head err-head">stderr <span class="trunc" id="stderr-trunc" hidden>cut at 64 KiB</span></div>
+            <pre id="stderr" class="out err"></pre>
+          </div>
+          <p id="status" class="status">Each run gets a brand-new container that is destroyed afterwards.</p>
         </div>
       </div>
-
-      <div class="presets" id="presets" role="group" aria-label="Attack presets"></div>
-      <p class="explain" id="explain">Pick a preset, or write your own code.</p>
-
-      <div class="window">
-        <div class="window-bar">
-          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span class="file-tab" id="filename">main.py</span>
-          <label class="select">
-            <span class="visually-hidden">Language</span>
-            <select id="language" aria-label="Language">
-              <option value="python">Python 3.12</option>
-              <option value="bash">Bash</option>
-            </select>
-          </label>
-        </div>
-        <textarea id="code" spellcheck="false" aria-label="Code to run"></textarea>
-      </div>
-
-      <div class="toolbar">
-        <div class="field">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 7.5a3.5 3.5 0 1 1-3.2 4.9L4 20.7V17h2.5v-2.5H9l1.6-1.6A3.5 3.5 0 0 1 15.5 7.5Z"/></svg>
-          <input id="apikey" type="password" placeholder="API key (if required)" autocomplete="off" aria-label="API key">
-        </div>
-        <label class="switch">
-          <input id="stream" type="checkbox" checked>
-          <span class="track" aria-hidden="true"></span>
-          <span>Stream output</span>
-        </label>
-        <button id="run" type="button" class="btn btn-primary run">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5L8 5.5Z"/></svg>
-          Run code
-        </button>
-      </div>
-      <p class="kbd-hint"><kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> to run</p>
-    </section>
-
-    <section class="card results" aria-labelledby="results-title" aria-live="polite">
-      <div class="card-head">
-        <h2 id="results-title">Result</h2>
-        <span id="badge" class="badge">idle</span>
-      </div>
-      <div id="status" class="status">No run yet. Each run gets a brand-new container that is destroyed afterwards.</div>
-
-      <dl class="metrics">
-        <div><dt>Exit code</dt><dd id="exit">0</dd></div>
-        <div><dt>Duration</dt><dd id="duration">0 ms</dd></div>
-        <div><dt>Memory peak</dt><dd id="memory">0 KiB</dd></div>
-      </dl>
-
-      <div class="terminal">
-        <div class="term-head">stdout <span class="trunc" id="stdout-trunc" hidden>truncated at 64 KiB</span></div>
-        <pre id="stdout" class="out"></pre>
-      </div>
-      <div class="terminal">
-        <div class="term-head err-head">stderr <span class="trunc" id="stderr-trunc" hidden>truncated at 64 KiB</span></div>
-        <pre id="stderr" class="out err"></pre>
-      </div>
-    </section>
-  </main>
-
-  <section class="container section" aria-labelledby="log-title">
-    <div class="section-head">
-      <h2 id="log-title">Enforcement log</h2>
-      <span class="pill">This session only</span>
     </div>
-    <div class="card table-card">
+  </section>
+
+  <!-- 3. Proof: everything you ran this session. -->
+  <section class="container section" aria-labelledby="log-title">
+    <div class="section-intro row">
+      <div>
+        <span class="eyebrow">Your record</span>
+        <h2 class="display" id="log-title">Every run, <em>on the record.</em></h2>
+      </div>
+      <p>Kept in this tab only. Run a few attacks and compare what stopped each one.</p>
+    </div>
+    <div class="log-table">
       <table>
         <thead><tr><th>Time</th><th>Run</th><th>Result</th><th>Stopped by</th><th>Duration</th><th>Memory</th></tr></thead>
-        <tbody id="log"><tr class="empty"><td colspan="6">Runs you make appear here.</td></tr></tbody>
+        <tbody id="log"><tr class="empty"><td colspan="6">Nothing yet. Your runs appear here.</td></tr></tbody>
       </table>
     </div>
   </section>
 
-  <section class="container section" aria-labelledby="controls-title">
-    <div class="section-head">
-      <h2 id="controls-title">Eight layers between your code and the host</h2>
+  <!-- 4. Why it holds: the controls behind each verdict. -->
+  <section class="band" aria-labelledby="controls-title">
+    <div class="container">
+      <div class="section-intro">
+        <span class="eyebrow">Eight layers</span>
+        <h2 class="display" id="controls-title">What stands between the code <em>and your server.</em></h2>
+      </div>
+      <div class="controls">
+        <article class="control">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 20 0M5.5 12.4a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M3 3l18 18"/></svg>
+          <h3>No network</h3>
+          <p>Only loopback exists. No downloads, no DNS, no scanning your LAN.</p>
+        </article>
+        <article class="control">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <h3>Read-only disk</h3>
+          <p>An immutable root, plus 16 MiB of in-memory <code>/tmp</code> that can’t run programs.</p>
+        </article>
+        <article class="control">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1"/><path d="M8 6V3M12 6V3M16 6V3M8 21v-3M12 21v-3M16 21v-3M8 10h8v4H8z"/></svg>
+          <h3>Memory cap</h3>
+          <p>128 MiB with swap off. Going over gets the process killed by the kernel.</p>
+        </article>
+        <article class="control">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>
+          <h3>Time and CPU</h3>
+          <p>Half a CPU core and a hard 5-second deadline, then the container is gone.</p>
+        </article>
+        <article class="control">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M12 7v4M12 11l-6 6M12 11l6 6"/></svg>
+          <h3>Process limit</h3>
+          <p>At most 64 processes, so a fork bomb hits a ceiling instead of your host.</p>
+        </article>
+        <article class="control">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6M3 3l18 18"/></svg>
+          <h3>No privileges</h3>
+          <p>User <code>nobody</code>, every capability dropped, no way to gain more.</p>
+        </article>
+        <article class="control">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9.5C7.2 20 4 16.5 4 12V6l8-3z"/><path d="M9 9l6 6M15 9l-6 6"/></svg>
+          <h3>Blocked system calls</h3>
+          <p>Dangerous calls like <code>ptrace</code>, <code>mount</code> and <code>bpf</code> are refused.</p>
+        </article>
+        <article class="control">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h10M4 18h6M17 15v6M14 18h6"/></svg>
+          <h3>Output cap</h3>
+          <p>64 KiB per stream, read as it arrives, so a flood can’t fill memory or disk.</p>
+        </article>
+      </div>
     </div>
-    <div class="controls">
-      <article class="control"><span class="icon c1">⌁</span><h3>No network</h3><p><code>network_mode=none</code>: only loopback exists. No exfiltration, no LAN scans, no DNS.</p></article>
-      <article class="control"><span class="icon c2">▤</span><h3>Read-only filesystem</h3><p>Immutable root. A 16 MiB in-memory <code>/tmp</code> mounted <code>noexec,nosuid,nodev</code>.</p></article>
-      <article class="control"><span class="icon c3">◔</span><h3>Memory cap</h3><p>128 MiB with swap disabled. The kernel OOM-kills anything that goes over.</p></article>
-      <article class="control"><span class="icon c4">⏱</span><h3>CPU &amp; deadline</h3><p>Half a vCPU and a hard 5-second wall-clock deadline, then the container is killed.</p></article>
-      <article class="control"><span class="icon c5">⑂</span><h3>Process limit</h3><p>At most 64 processes, so fork bombs hit the ceiling instead of the host.</p></article>
-      <article class="control"><span class="icon c6">⚿</span><h3>No privileges</h3><p>UID 65534, every capability dropped, <code>no-new-privileges</code>, no setuid binaries.</p></article>
-      <article class="control"><span class="icon c7">⛨</span><h3>Seccomp allowlist</h3><p>Dangerous syscalls like <code>ptrace</code>, <code>mount</code> and <code>bpf</code> fail with EPERM.</p></article>
-      <article class="control"><span class="icon c8">≋</span><h3>Output cap</h3><p>64 KiB per stream, read as a stream so a flood never fills memory or disk.</p></article>
+  </section>
+
+  <!-- 5. The questions people ask before they integrate. -->
+  <section class="container section" aria-labelledby="faq-title">
+    <div class="section-intro">
+      <span class="eyebrow">Before you integrate</span>
+      <h2 class="display" id="faq-title">Questions developers <em>ask first.</em></h2>
+    </div>
+    <div class="faq">
+      <article>
+        <h3>Do I need an API key?</h3>
+        <p>Only if the server was started with <code>API_KEYS</code>. On your own machine,
+          no key is needed.</p>
+        <a href="/docs#step-3">More +</a>
+      </article>
+      <article>
+        <h3>Which languages can I run?</h3>
+        <p>Python 3.12 with its standard library, and Bash. Up to 64 KiB of code per
+          request.</p>
+        <a href="/docs#step-4">More +</a>
+      </article>
+      <article>
+        <h3>Can the code reach the internet?</h3>
+        <p>No. There is no network interface besides loopback, so downloads, DNS and LAN
+          scans all fail.</p>
+        <a href="/docs#good-to-know">More +</a>
+      </article>
+      <article>
+        <h3>How do I call it from my app?</h3>
+        <p>One JSON <code>POST</code>. The guide has copy-paste examples in curl, Python and
+          JavaScript.</p>
+        <a href="/docs#step-4">More +</a>
+      </article>
     </div>
   </section>
 
   <footer class="footer">
     <div class="container">
-      <span class="footer-brand"><img src="/static/botanu-mark.png" alt="" width="22" height="22">Sandbox Runner · built by Botanu Inc.</span>
-      <nav aria-label="Footer">
-        <a href="/docs">API Reference</a>
-        <a href="/openapi.json">OpenAPI JSON</a>
-        <a href="/healthz">Health</a>
-        <a href="/metrics">Metrics</a>
-      </nav>
+      <div class="footer-grid">
+        <div>
+          <h2>Start with <em>one command.</em></h2>
+          <p>Build the sandbox image once, then start the API on your machine.</p>
+          <pre><code>uv run uvicorn --factory sandbox_runner.api:app_from_env</code></pre>
+        </div>
+        <div>
+          <h3>Explore</h3>
+          <ul>
+            <li><a href="/">Playground</a></li>
+            <li><a href="/docs">API reference</a></li>
+            <li><a href="/openapi.json">OpenAPI schema</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Status</h3>
+          <ul>
+            <li><a href="/healthz">Health</a></li>
+            <li><a href="/readyz">Readiness</a></li>
+            <li><a href="/metrics">Metrics</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-base">
+        <span class="footer-brand"><img src="/static/botanu-mark.png" alt="" width="22" height="22">Sandbox Runner, built by Botanu Inc.</span>
+        <span>Every run in a fresh container, removed afterwards.</span>
+      </div>
     </div>
   </footer>
 </body>
