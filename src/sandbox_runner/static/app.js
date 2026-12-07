@@ -300,8 +300,9 @@ document.addEventListener("DOMContentLoaded", () => {
   $("apikey").addEventListener("change", () => sessionStorage.setItem("apikey", $("apikey").value.trim()));
   $("run").addEventListener("click", run);
   $("language").addEventListener("change", syncFilename);
-  checkReady();
-  setInterval(checkReady, 15000);
+  // Readiness pill is commented out in index.html; re-enable these with it.
+  // checkReady();
+  // setInterval(checkReady, 15000);
   $("code").addEventListener("input", () => {
     if (activePreset && $("code").value !== activePreset.code) {
       activePreset = null;
