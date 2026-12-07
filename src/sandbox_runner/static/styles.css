@@ -257,7 +257,7 @@
   border: 1px solid rgba(55, 93, 105, 0.35);
   border-radius: var(--radius-sm);
   background: #ffffff;
-  color: var(--accent-ink);
+  color: #24373d; /* white field in both modes, so fixed dark ink */
   font: 600 13px var(--font-body);
 }
 #apikey {

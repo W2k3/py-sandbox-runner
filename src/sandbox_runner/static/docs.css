@@ -1567,3 +1567,137 @@ html {
 .btn-outline-ink:hover {
   background: rgba(55, 93, 105, 0.08);
 }
+
+/* ------------------------------------------------------------------ outcome cards (step 7) */
+
+/* Modelled on a sign-up card: very round, a soft teal-to-indigo light across the
+   top, rows set on their own surface. Lavender with white rows in light mode; a deep
+   indigo version of the same card in dark mode. */
+:root {
+  --oc-bg: #151a33;
+  --oc-glow: 0.32;
+  --oc-label: #8f93b3;
+  --oc-title: #b3bcff;
+  --oc-text: #c2c6df;
+  --oc-row: #1e2444;
+  --oc-row-title: #f1f2fb;
+  --oc-row-text: #aeb3d1;
+  --oc-code-bg: #2a315c;
+  --oc-code: #c9cfff;
+  --oc-ok: #123a2c;  --oc-ok-ink: #72e2b0;
+  --oc-warn: #3b2d11; --oc-warn-ink: #f3c46f;
+  --oc-wait: #262d5e; --oc-wait-ink: #b3bcff;
+  --oc-bad: #411d24;  --oc-bad-ink: #ff9d9d;
+}
+:root[data-theme="light"] {
+  --oc-bg: #ebecf8;
+  --oc-glow: 0.5;
+  --oc-label: #696b85;
+  --oc-title: #2b3797;
+  --oc-text: #3a4063;
+  --oc-row: #ffffff;
+  --oc-row-title: #141a3d;
+  --oc-row-text: #4d5373;
+  --oc-code-bg: #ebecf8;
+  --oc-code: #2b3797;
+  --oc-ok: #dcf3e8;  --oc-ok-ink: #13724d;
+  --oc-warn: #fbeed5; --oc-warn-ink: #8a5509;
+  --oc-wait: #e1e4fb; --oc-wait-ink: #2b3797;
+  --oc-bad: #fbe0e0;  --oc-bad-ink: #a42f2f;
+}
+.outcomes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+.outcome-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 30px 22px 22px;
+  border-radius: 32px;
+  background: var(--oc-bg);
+  color: var(--oc-text);
+}
+.outcome-card::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -46px;
+  left: -10%;
+  width: 120%;
+  height: 120px;
+  background: radial-gradient(circle, #00e2c1 20%, #3645bd 80%, #00e2c1);
+  filter: blur(34px);
+  opacity: var(--oc-glow);
+}
+.outcome-label {
+  display: block;
+  color: var(--oc-label);
+  font: 700 10.5px var(--font-body);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+.outcome-card h3 {
+  margin-top: 8px;
+  color: var(--oc-title);
+  font: 500 22px/1.25 var(--font-body);
+}
+.outcome-lead {
+  margin: 10px 0 18px;
+  color: var(--oc-text);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.outcome-rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.outcome-rows li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 20px;
+  background: var(--oc-row);
+}
+.outcome-rows b {
+  display: block;
+  color: var(--oc-row-title);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.outcome-rows span {
+  display: block;
+  margin-top: 3px;
+  color: var(--oc-row-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.guide .outcome-rows code {
+  white-space: nowrap;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--oc-code-bg);
+  color: var(--oc-code);
+  font-size: 12px;
+}
+/* the status number: a small coloured chip, the colour says which case */
+.guide .outcome-rows code.code {
+  flex: none;
+  min-width: 46px;
+  padding: 4px 0;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+.guide .outcome-rows code.ok { background: var(--oc-ok); color: var(--oc-ok-ink); }
+.guide .outcome-rows code.warn { background: var(--oc-warn); color: var(--oc-warn-ink); }
+.guide .outcome-rows code.wait { background: var(--oc-wait); color: var(--oc-wait-ink); }
+.guide .outcome-rows code.bad { background: var(--oc-bad); color: var(--oc-bad-ink); }

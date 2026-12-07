@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui.css"
         integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc"
         crossorigin="anonymous">
+  <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/theme.css">
   <link rel="stylesheet" href="/static/docs.css">
   <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui-bundle.js"
@@ -33,6 +34,10 @@
         <a href="/metrics">Metrics</a>
       </nav>
       <div class="nav-right">
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch colour mode">
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>
+        </button>
         <span class="pill" id="version">API</span>
         <a class="btn btn-primary nav-cta" href="/">Open playground</a>
       </div>
@@ -429,19 +434,54 @@ data: {"run_id": "...", "termination_reason": "completed", "exit_code": 0, ...}<
       <section class="step-section" id="step-7">
         <div class="step-head"><span class="step-num">7</span>
           <div><h2>Handle errors and limits</h2>
-            <p>Each status code tells you exactly what to do next.</p></div>
+            <p>Every status code falls into one of three cases. Each one tells you what to do next.</p></div>
         </div>
-        <table class="doc-table status-table">
-          <thead><tr><th>Status</th><th>Meaning</th><th>What to do</th></tr></thead>
-          <tbody>
-            <tr><td><span class="status ok">200</span></td><td>The run finished (in any way).</td><td>Read <code>termination_reason</code>.</td></tr>
-            <tr><td><span class="status warn">401</span></td><td>Missing or wrong API key.</td><td>Check the <code>Authorization: Bearer</code> header.</td></tr>
-            <tr><td><span class="status warn">413</span></td><td>The request body is larger than 128 KiB.</td><td>Send less code (at most 64 KiB).</td></tr>
-            <tr><td><span class="status warn">422</span></td><td>The body is invalid: unknown language, empty code, code over 64 KiB, or an extra field.</td><td>Fix the field named in <code>detail[].loc</code>.</td></tr>
-            <tr><td><span class="status warn">429</span></td><td>Too many runs at once, or too many per minute.</td><td>Wait the number of seconds in the <code>Retry-After</code> header, then retry.</td></tr>
-            <tr><td><span class="status bad">503</span></td><td>The sandbox infrastructure is unavailable.</td><td>Retry later; check <code>/readyz</code>.</td></tr>
-          </tbody>
-        </table>
+        <!-- Grouped by what the caller should do next, not by number. -->
+        <div class="outcomes">
+          <article class="outcome-card">
+            <span class="outcome-label">It ran</span>
+            <h3>Read the result</h3>
+            <p class="outcome-lead">The status only says the sandbox did its job. How your code
+              ended is in the body.</p>
+            <ul class="outcome-rows">
+              <li><code class="code ok">200</code>
+                <div><b>The run finished</b>
+                  <span>Check <code>termination_reason</code>: a timeout is still 200.</span></div></li>
+            </ul>
+          </article>
+
+          <article class="outcome-card">
+            <span class="outcome-label">Fix the request</span>
+            <h3>Don’t retry as is</h3>
+            <p class="outcome-lead">The same request will fail again. Change it, then send it.</p>
+            <ul class="outcome-rows">
+              <li><code class="code warn">401</code>
+                <div><b>Missing or wrong key</b>
+                  <span>Add the <code>Authorization</code> header with your key.</span></div></li>
+              <li><code class="code warn">413</code>
+                <div><b>Body over 128 KiB</b>
+                  <span>Send at most 64 KiB of code.</span></div></li>
+              <li><code class="code warn">422</code>
+                <div><b>Invalid body</b>
+                  <span>Fix the field named in <code>detail[].loc</code>.</span></div></li>
+            </ul>
+          </article>
+
+          <article class="outcome-card">
+            <span class="outcome-label">Wait, then retry</span>
+            <h3>Try again later</h3>
+            <p class="outcome-lead">Nothing is wrong with the request. The server needs a
+              moment.</p>
+            <ul class="outcome-rows">
+              <li><code class="code wait">429</code>
+                <div><b>Too busy, or over your limit</b>
+                  <span>Wait the <code>Retry-After</code> seconds.</span></div></li>
+              <li><code class="code bad">503</code>
+                <div><b>Sandbox unavailable</b>
+                  <span>Retry later; <code>/readyz</code> says why.</span></div></li>
+            </ul>
+          </article>
+        </div>
         <div class="code-card">
           <div class="code-bar"><span>Python: retry politely on 429</span></div>
           <pre><code data-run="python">import time

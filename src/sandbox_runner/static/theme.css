@@ -88,6 +88,71 @@
   --tilt: min(72px, 6vw); /* slope of the angled section bands */
 }
 
+/* ------------------------------------------------------------------ light mode */
+
+/* Light mode takes the "create profile" card palette: lavender surfaces, indigo-
+   tinted ink, and the logo's slate teal as the accent (6.4:1 on the page). Solid
+   blocks invert the logo tile: slate teal with white ink. theme.js sets the
+   attribute before first paint from the saved choice or the system setting. */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f6f7fc;
+  --band: #ebecf8;
+  --surface: #ffffff;
+  --surface-2: #f1f2fa;
+  --surface-3: #e4e6f4;
+  --border: #dcdeee;
+  --border-strong: #c3c6de;
+
+  --text: #141a3d;
+  --text-2: #3a4063;
+  --muted: #696b85;
+
+  --accent: var(--brand);
+  --accent-soft: rgba(55, 93, 105, 0.1);
+  --solid: var(--brand);
+  --accent-ink: #ffffff;
+
+  --blue: #2b3797;
+  --mint: #1f6f62;
+  --ok: #17845a;
+  --warn: #a8670b;
+  --danger: #c23b3b;
+  --pink: #b8326f;
+}
+
+/* Terminals, code windows and the verdict panel stay dark in both modes, so the
+   dark tokens are re-declared on them: everything inside keeps its contrast. */
+.term-scope,
+.editor,
+.console-output,
+.code-card,
+.response-card,
+.tabs,
+.hero-demo,
+.guide pre.inline-code {
+  --text: #f2f7f8;
+  --text-2: #d3dee1;
+  --muted: #86999f;
+  --accent: #8cc4d2;
+  --cyan: #8cc4d2; /* aliases resolve at the root, so restate them here */
+  --teal: #8cc4d2;
+  --accent-soft: rgba(140, 196, 210, 0.12);
+  --surface: #12222a;
+  --surface-2: #172a33;
+  --surface-3: #1f3640;
+  --border: #1d313a;
+  --border-strong: #2c4651;
+  --mint: #b4dde6;
+  --blue: #7fb2e5;
+  --ok: #3ddc97;
+  --warn: #f5b94a;
+  --danger: #ff6b6b;
+  --pink: #ff7ab8;
+  color: var(--text-2);
+}
+
 *,
 *::before,
 *::after {
@@ -259,6 +324,41 @@ code, pre, kbd, samp {
   gap: 16px;
 }
 
+/* the light / dark switch */
+.theme-toggle {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.theme-toggle:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.theme-toggle svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.theme-toggle .icon-moon,
+:root[data-theme="light"] .theme-toggle .icon-sun {
+  display: none;
+}
+:root[data-theme="light"] .theme-toggle .icon-moon {
+  display: block;
+}
+
 /* ------------------------------------------------------------------ pills */
 
 .pill {
@@ -333,9 +433,10 @@ code, pre, kbd, samp {
 .btn-ghost:hover {
   background: var(--accent-soft);
 }
+/* always dark: it sits on the solid brief panel in both modes */
 .btn-dark {
-  background: var(--bg);
-  color: var(--text);
+  background: #0a1215;
+  color: #f2f7f8;
 }
 .btn-dark:hover {
   background: #000;
@@ -371,6 +472,7 @@ code, pre, kbd, samp {
 /* Light band, like the end of a printed page: where to go next. */
 .footer {
   margin-top: 0;
+  border-top: 1px solid var(--border);
   padding: 88px 0 32px;
   background: var(--mist);
   color: #24373d;
@@ -400,8 +502,8 @@ code, pre, kbd, samp {
   padding: 14px 18px;
   overflow-x: auto;
   border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--text-2);
+  background: #0a1215; /* a terminal: dark in both modes */
+  color: #d3dee1;
   font-size: 13px;
   line-height: 1.6;
 }

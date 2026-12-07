@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Light and dark mode on both pages. The system setting is followed until the
+  sun/moon button in the nav picks one, which is remembered. Code windows and
+  the terminal stay dark in both modes.
+- `/docs` "Handle errors and limits": the status table is now three cards, one
+  per case ("It ran", "Fix the request", "Wait, then retry"). Each status code
+  sits on a coloured chip with what it means and what to do. Lavender with white
+  rows in light mode, deep indigo in dark mode.
 - `/docs` is now a step-by-step guide (start the server, check readiness,
   authenticate, first run, reading the result, streaming, errors and retries,
   the interactive console) with curl, Python and JavaScript tabs, copy buttons,
