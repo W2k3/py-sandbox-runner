@@ -97,20 +97,22 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg: #f6f7fc;
-  --band: #ebecf8;
+  /* Solid, not washed out: white page and cards, bands in the logo's mist,
+     firm borders and near-black text, so every block has a clear edge. */
+  --bg: #ffffff;
+  --band: #e4f0f1;
   --surface: #ffffff;
-  --surface-2: #f1f2fa;
-  --surface-3: #e4e6f4;
-  --border: #dcdeee;
-  --border-strong: #c3c6de;
+  --surface-2: #f2f7f8;
+  --surface-3: #dde9eb;
+  --border: #c5d6da;
+  --border-strong: #8fa9b0;
 
-  --text: #141a3d;
-  --text-2: #3a4063;
-  --muted: #696b85;
+  --text: #0d1b20;
+  --text-2: #24373d;
+  --muted: #4f6369;
 
   --accent: var(--brand);
-  --accent-soft: rgba(55, 93, 105, 0.1);
+  --accent-soft: rgba(55, 93, 105, 0.14);
   --solid: var(--brand);
   --accent-ink: #ffffff;
 

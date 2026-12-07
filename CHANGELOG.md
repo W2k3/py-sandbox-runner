@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark mode on both pages. The system setting is followed until the
   sun/moon button in the nav picks one, which is remembered. Code windows and
   the terminal stay dark in both modes.
+- Light mode is firmer: white page and cards, bands in the logo's mist
+  (`#e4f0f1`), stronger borders and darker text; the FAQ cards get a closed
+  frame with a brand-coloured top edge instead of fading out.
 - `/docs` "Handle errors and limits": the status table is now three cards, one
   per case ("It ran", "Fix the request", "Wait, then retry"). Each status code
   sits on a coloured chip with what it means and what to do. Lavender with white

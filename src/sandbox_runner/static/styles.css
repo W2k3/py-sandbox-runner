@@ -587,6 +587,11 @@ kbd {
   border-bottom-color: transparent;
   background: linear-gradient(var(--surface), var(--bg));
 }
+:root[data-theme="light"] .faq article {
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--brand);
+  background: var(--surface);
+}
 .faq h3 {
   color: var(--accent);
   font-size: 17px;
