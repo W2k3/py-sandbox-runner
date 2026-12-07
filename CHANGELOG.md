@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `/docs` is now a step-by-step guide (start the server, check readiness,
+  authenticate, first run, reading the result, streaming, errors and retries,
+  the interactive console) with curl, Python and JavaScript tabs, copy buttons,
+  limits and a sticky table of contents, followed by the themed Swagger UI. The
+  page is a static file (`static/docs.html`); every code example was run
+  against a live server.
+- Playground: no placeholder dashes. Result tiles start at `0`, "Stopped by"
+  reads "No limit reached" for a normal run, a killed run shows its exit code as
+  "None (killed)" and unmeasured memory as "Not measured". The hero pill is gone.
+
 ## [0.2.0] - 2026-12-07
 
 Second release (v2): access control, observability, live output, stronger

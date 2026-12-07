@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>API Reference · py-sandbox-runner</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/inter-latin-var.woff2"
+        as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/poppins-latin-600.woff2"
+        as="font" type="font/woff2" crossorigin>
+  <!-- Swagger UI pinned to 5.36.0 with Subresource Integrity: a changed file is refused. -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui.css"
+        integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc"
+        crossorigin="anonymous">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/docs.css">
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui-bundle.js"
+          integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+"
+          crossorigin="anonymous" defer></script>
+  <script src="/static/docs.js" defer></script>
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <img class="brand-mark" src="/static/logo.svg" alt="" width="32" height="32">
+        <span>Sandbox Runner</span>
+      </a>
+      <nav class="nav-links" aria-label="Main">
+        <a href="/">Playground</a>
+        <a href="/docs" aria-current="page">API Reference</a>
+        <a href="/metrics">Metrics</a>
+      </nav>
+      <div class="nav-right">
+        <span class="pill" id="version">API</span>
+        <a class="btn btn-primary nav-cta" href="/">Open playground</a>
+      </div>
+    </div>
+  </header>
+
+  <section class="docs-hero container">
+    <h1>Run untrusted code <span class="gradient-text">with one HTTP call</span></h1>
+    <p class="lead">Send Python or Bash code, get back its output, exit code, run time, memory
+      use and the reason it ended. Every request runs in a brand-new, locked-down container that
+      is destroyed afterwards.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="#step-1">Start the guide</a>
+      <a class="btn btn-ghost" href="#reference">Try it in the browser</a>
+    </div>
+    <div class="glance">
+      <div><span>Base URL</span><code class="origin">http://127.0.0.1:8000</code></div>
+      <div><span>Format</span><code>JSON</code></div>
+      <div><span>Auth</span><code>Bearer key (optional)</code></div>
+      <div><span>Schema</span><a href="/openapi.json">openapi.json</a></div>
+    </div>
+  </section>
+
+  <div class="container docs-layout">
+    <aside class="toc" aria-label="On this page">
+      <p class="toc-title">Guide</p>
+      <ol>
+        <li><a href="#step-1">Start the server</a></li>
+        <li><a href="#step-2">Check it is ready</a></li>
+        <li><a href="#step-3">Authenticate</a></li>
+        <li><a href="#step-4">Run your first code</a></li>
+        <li><a href="#step-5">Read the result</a></li>
+        <li><a href="#step-6">Stream output live</a></li>
+        <li><a href="#step-7">Handle errors and limits</a></li>
+        <li><a href="#step-8">Use the interactive console</a></li>
+      </ol>
+      <p class="toc-title">Reference</p>
+      <ul>
+        <li><a href="#limits">Limits per run</a></li>
+        <li><a href="#good-to-know">Good to know</a></li>
+        <li><a href="#reference">Interactive reference</a></li>
+      </ul>
+    </aside>
+
+    <main class="guide">
+
+      <!-- ============================================================ step 1 -->
+      <section class="step-section" id="step-1">
+        <div class="step-head"><span class="step-num">1</span>
+          <div><h2>Start the server</h2>
+            <p>One-time setup on the machine that will run the sandboxes. You need Docker and
+              Python 3.12 with <a href="https://docs.astral.sh/uv/">uv</a>.</p></div>
+        </div>
+        <div class="code-card">
+          <div class="code-bar"><span>Terminal</span></div>
+          <pre><code># 1. Build the image every sandbox starts from (once)
+docker build -t sandbox-runner/python:0.1.0 sandbox-image/
+
+# 2. Install the dependencies (once)
+uv sync
+
+# 3. Start the API (it listens on 127.0.0.1, port 8000)
+uv run uvicorn --factory sandbox_runner.api:app_from_env</code></pre>
+        </div>
+        <div class="callout tip"><b>Tip</b> Add <code>POOL_SIZE=2</code> before the last command
+          to keep two containers per language ready in advance: runs finish almost twice as fast.</div>
+      </section>
+
+      <!-- ============================================================ step 2 -->
+      <section class="step-section" id="step-2">
+        <div class="step-head"><span class="step-num">2</span>
+          <div><h2>Check it is ready</h2>
+            <p>The readiness check confirms Docker is reachable and the sandbox image exists.
+              Wait for it before sending code.</p></div>
+        </div>
+        <div class="code-card">
+          <div class="code-bar"><span>Terminal</span></div>
+          <pre><code data-run="bash">curl -s http://127.0.0.1:8000/readyz</code></pre>
+        </div>
+        <div class="response-card">
+          <div class="code-bar"><span>Response</span><span class="status ok">200 OK</span></div>
+          <pre><code>{"status": "ready"}</code></pre>
+        </div>
+        <p class="note">A <code>503</code> here says what is missing, for example
+          <em>"sandbox image not found; build it with: docker build ..."</em>.</p>
+      </section>
+
+      <!-- ============================================================ step 3 -->
+      <section class="step-section" id="step-3">
+        <div class="step-head"><span class="step-num">3</span>
+          <div><h2>Authenticate</h2>
+            <p>Whether you need a key depends on how the server was started.</p></div>
+        </div>
+        <div class="two-col">
+          <div class="mini-card">
+            <h3><span class="dot-ok"></span> Server started without <code>API_KEYS</code></h3>
+            <p>No key needed. Fine on your own machine (it only listens on 127.0.0.1).
+              Callers are told apart by IP address for fair sharing.</p>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot-key"></span> Server started with <code>API_KEYS</code></h3>
+            <p>Send your key on every request:</p>
+            <pre class="inline-code"><code>Authorization: Bearer YOUR_API_KEY</code></pre>
+            <p>A missing or wrong key returns <code>401</code>.</p>
+          </div>
+        </div>
+        <div class="code-card">
+          <div class="code-bar"><span>Server operator: create keys</span></div>
+          <pre><code># client_id:key pairs, comma separated; keys need 24+ characters
+export API_KEYS="alice:$(openssl rand -hex 16),bob:$(openssl rand -hex 16)"
+echo "$API_KEYS"          # hand each client its own key
+uv run uvicorn --factory sandbox_runner.api:app_from_env</code></pre>
+        </div>
+        <p class="note">The examples below always send the header. When the server has no
+          keys, it is simply ignored, so the same code works in both setups.</p>
+      </section>
+
+      <!-- ============================================================ step 4 -->
+      <section class="step-section" id="step-4">
+        <div class="step-head"><span class="step-num">4</span>
+          <div><h2>Run your first code</h2>
+            <p><code class="method post">POST</code> <code>/v1/execute</code> with the
+              language and the code. The call returns when the run is over (at most about
+              5 seconds).</p></div>
+        </div>
+        <div class="tabs" data-tabs>
+          <div class="tab-list" role="tablist">
+            <button type="button" role="tab" aria-selected="true">curl</button>
+            <button type="button" role="tab" aria-selected="false">Python</button>
+            <button type="button" role="tab" aria-selected="false">JavaScript</button>
+          </div>
+          <div class="tab-panel" role="tabpanel">
+            <pre><code data-run="bash">curl -s http://127.0.0.1:8000/v1/execute \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"language": "python", "code": "print(6 * 7)"}'</code></pre>
+          </div>
+          <div class="tab-panel" role="tabpanel" hidden>
+            <pre><code data-run="python"># pip install requests
+import requests
+
+response = requests.post(
+    "http://127.0.0.1:8000/v1/execute",
+    headers={"Authorization": "Bearer YOUR_API_KEY"},
+    json={"language": "python", "code": "print(6 * 7)"},
+    timeout=30,
+)
+response.raise_for_status()
+result = response.json()
+print(result["termination_reason"], result["exit_code"])
+print(result["stdout"])</code></pre>
+          </div>
+          <div class="tab-panel" role="tabpanel" hidden>
+            <pre><code data-run="node">// Node.js 18+ (save as run.mjs, then: node run.mjs)
+const response = await fetch("http://127.0.0.1:8000/v1/execute", {
+  method: "POST",
+  headers: {
+    "Authorization": "Bearer YOUR_API_KEY",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ language: "python", code: "print(6 * 7)" }),
+});
+const result = await response.json();
+console.log(result.termination_reason, result.exit_code);
+console.log(result.stdout);</code></pre>
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="mini-card">
+            <h3>Request body</h3>
+            <table class="field-table">
+              <tr><td><code>language</code></td><td><code>"python"</code> (3.12) or <code>"bash"</code></td></tr>
+              <tr><td><code>code</code></td><td>The source code, up to 64 KiB</td></tr>
+            </table>
+          </div>
+          <div class="mini-card">
+            <h3>Bash works the same way</h3>
+            <pre class="inline-code"><code>{"language": "bash", "code": "echo $((6 * 7))"}</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ step 5 -->
+      <section class="step-section" id="step-5">
+        <div class="step-head"><span class="step-num">5</span>
+          <div><h2>Read the result</h2>
+            <p>Every run returns the same shape, whatever happened inside the sandbox.</p></div>
+        </div>
+        <div class="response-card">
+          <div class="code-bar"><span>Response</span><span class="status ok">200 OK</span></div>
+          <pre><code>{
+  "run_id": "4f2c9b1e0a7d4c3b9e8f6a5d2c1b0a99",
+  "stdout": "42\n",
+  "stderr": "",
+  "exit_code": 0,
+  "duration_ms": 41,
+  "memory_peak_bytes": 4718592,
+  "termination_reason": "completed",
+  "stdout_truncated": false,
+  "stderr_truncated": false
+}</code></pre>
+        </div>
+        <table class="doc-table">
+          <thead><tr><th>Field</th><th>What it tells you</th></tr></thead>
+          <tbody>
+            <tr><td><code>termination_reason</code></td><td><b>Check this first.</b> Why the run ended (see below).</td></tr>
+            <tr><td><code>stdout</code> / <code>stderr</code></td><td>What the code printed, up to 64 KiB each.</td></tr>
+            <tr><td><code>exit_code</code></td><td>The process exit status: <code>0</code> means success. <code>null</code> if it was killed before it could exit.</td></tr>
+            <tr><td><code>duration_ms</code></td><td>How long the code ran, in milliseconds.</td></tr>
+            <tr><td><code>memory_peak_bytes</code></td><td>The most memory the run used. <code>null</code> if it could not be measured.</td></tr>
+            <tr><td><code>stdout_truncated</code> / <code>stderr_truncated</code></td><td><code>true</code> if the output was longer than 64 KiB and was cut.</td></tr>
+            <tr><td><code>run_id</code></td><td>A unique id for this run. Quote it when reporting a problem.</td></tr>
+          </tbody>
+        </table>
+        <h3 class="sub-head">Why a run ended</h3>
+        <div class="reasons">
+          <div class="reason"><span class="badge completed">completed</span>
+            <p>The code finished on its own. Look at <code>exit_code</code> to see whether it
+              succeeded.</p></div>
+          <div class="reason"><span class="badge timeout">timeout</span>
+            <p>It was still running after 5 seconds and was stopped. Output printed before
+              that is kept.</p></div>
+          <div class="reason"><span class="badge oom_killed">oom_killed</span>
+            <p>It tried to use more than 128 MiB of memory and was stopped.</p></div>
+          <div class="reason"><span class="badge error">error</span>
+            <p>The sandbox itself failed (not your code). Returned with status
+              <code>503</code>: retry later.</p></div>
+        </div>
+        <div class="callout"><b>Important</b> A run that times out, runs out of memory or exits
+          with an error still returns <code>200</code>: the sandbox did its job. Always read
+          <code>termination_reason</code> rather than only the HTTP status.</div>
+      </section>
+
+      <!-- ============================================================ step 6 -->
+      <section class="step-section" id="step-6">
+        <div class="step-head"><span class="step-num">6</span>
+          <div><h2>Stream output live</h2>
+            <p>For long runs, <code class="method post">POST</code>
+              <code>/v1/execute/stream</code> takes the same body and sends output as it is
+              printed (Server-Sent Events), then one final <code>result</code>.</p></div>
+        </div>
+        <div class="tabs" data-tabs>
+          <div class="tab-list" role="tablist">
+            <button type="button" role="tab" aria-selected="true">curl</button>
+            <button type="button" role="tab" aria-selected="false">Python</button>
+            <button type="button" role="tab" aria-selected="false">JavaScript</button>
+          </div>
+          <div class="tab-panel" role="tabpanel">
+            <pre><code data-run="bash">curl -sN http://127.0.0.1:8000/v1/execute/stream \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"language": "python", "code": "import time\nfor i in range(3):\n    print(i, flush=True)\n    time.sleep(0.5)"}'</code></pre>
+          </div>
+          <div class="tab-panel" role="tabpanel" hidden>
+            <pre><code data-run="python">import json
+import requests
+
+code = "import time\nfor i in range(3):\n    print(i, flush=True)\n    time.sleep(0.5)"
+with requests.post(
+    "http://127.0.0.1:8000/v1/execute/stream",
+    headers={"Authorization": "Bearer YOUR_API_KEY"},
+    json={"language": "python", "code": code},
+    stream=True,
+    timeout=30,
+) as response:
+    response.raise_for_status()
+    event = None
+    for line in response.iter_lines(decode_unicode=True):
+        if line.startswith("event: "):
+            event = line[len("event: "):]
+        elif line.startswith("data: "):
+            data = json.loads(line[len("data: "):])
+            if event in ("stdout", "stderr"):
+                print(data["text"], end="", flush=True)
+            elif event == "result":
+                print("finished:", data["termination_reason"])</code></pre>
+          </div>
+          <div class="tab-panel" role="tabpanel" hidden>
+            <pre><code data-run="node">// Node.js 18+ (save as stream.mjs, then: node stream.mjs)
+const code = "import time\nfor i in range(3):\n    print(i, flush=True)\n    time.sleep(0.5)";
+const response = await fetch("http://127.0.0.1:8000/v1/execute/stream", {
+  method: "POST",
+  headers: {
+    "Authorization": "Bearer YOUR_API_KEY",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ language: "python", code }),
+});
+const decoder = new TextDecoder();
+let buffer = "";
+for await (const chunk of response.body) {
+  buffer += decoder.decode(chunk, { stream: true });
+  let end;
+  while ((end = buffer.indexOf("\n\n")) >= 0) {
+    const block = buffer.slice(0, end);
+    buffer = buffer.slice(end + 2);
+    const event = /^event: (.*)$/m.exec(block)?.[1];
+    const data = JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? "null");
+    if (event === "stdout" || event === "stderr") process.stdout.write(data.text);
+    else if (event === "result") console.log("finished:", data.termination_reason);
+  }
+}</code></pre>
+          </div>
+        </div>
+        <div class="response-card">
+          <div class="code-bar"><span>What arrives, one event at a time</span></div>
+          <pre><code>event: stdout
+data: {"text": "0\n"}
+
+event: stdout
+data: {"text": "1\n"}
+
+event: stdout
+data: {"text": "2\n"}
+
+event: result
+data: {"run_id": "...", "termination_reason": "completed", "exit_code": 0, ...}</code></pre>
+        </div>
+        <p class="note">In Python code, use <code>print(..., flush=True)</code> so each line is sent
+          as soon as it is printed.</p>
+      </section>
+
+      <!-- ============================================================ step 7 -->
+      <section class="step-section" id="step-7">
+        <div class="step-head"><span class="step-num">7</span>
+          <div><h2>Handle errors and limits</h2>
+            <p>Each status code tells you exactly what to do next.</p></div>
+        </div>
+        <table class="doc-table status-table">
+          <thead><tr><th>Status</th><th>Meaning</th><th>What to do</th></tr></thead>
+          <tbody>
+            <tr><td><span class="status ok">200</span></td><td>The run finished (in any way).</td><td>Read <code>termination_reason</code>.</td></tr>
+            <tr><td><span class="status warn">401</span></td><td>Missing or wrong API key.</td><td>Check the <code>Authorization: Bearer</code> header.</td></tr>
+            <tr><td><span class="status warn">413</span></td><td>The request body is larger than 128 KiB.</td><td>Send less code (at most 64 KiB).</td></tr>
+            <tr><td><span class="status warn">422</span></td><td>The body is invalid: unknown language, empty code, code over 64 KiB, or an extra field.</td><td>Fix the field named in <code>detail[].loc</code>.</td></tr>
+            <tr><td><span class="status warn">429</span></td><td>Too many runs at once, or too many per minute.</td><td>Wait the number of seconds in the <code>Retry-After</code> header, then retry.</td></tr>
+            <tr><td><span class="status bad">503</span></td><td>The sandbox infrastructure is unavailable.</td><td>Retry later; check <code>/readyz</code>.</td></tr>
+          </tbody>
+        </table>
+        <div class="code-card">
+          <div class="code-bar"><span>Python: retry politely on 429</span></div>
+          <pre><code data-run="python">import time
+import requests
+
+def run(code, language="python", key="YOUR_API_KEY", attempts=5):
+    for _ in range(attempts):
+        response = requests.post(
+            "http://127.0.0.1:8000/v1/execute",
+            headers={"Authorization": f"Bearer {key}"},
+            json={"language": language, "code": code},
+            timeout=30,
+        )
+        if response.status_code != 429:
+            response.raise_for_status()
+            return response.json()
+        time.sleep(int(response.headers.get("Retry-After", "1")))
+    raise RuntimeError("still busy after several retries")
+
+print(run("print('hello')")["stdout"])</code></pre>
+        </div>
+        <p class="note">Default limits per client: 2 runs at the same time and 60 per minute
+          (bursts of up to 10). The server operator can change them.</p>
+      </section>
+
+      <!-- ============================================================ step 8 -->
+      <section class="step-section" id="step-8">
+        <div class="step-head"><span class="step-num">8</span>
+          <div><h2>Use the interactive console</h2>
+            <p>Try every endpoint from this page, no code needed.</p></div>
+        </div>
+        <ol class="howto">
+          <li>Scroll to the <a href="#reference">interactive reference</a> below.</li>
+          <li>If the server uses keys, click <b>Authorize</b>, paste your key and confirm.</li>
+          <li>Open <b>POST /v1/execute</b>. The example body is already filled in: edit the
+            code if you like.</li>
+          <li>Click <b>Execute</b>. The response, its status and the matching
+            <code>curl</code> command appear underneath.</li>
+        </ol>
+      </section>
+
+      <!-- ============================================================ limits -->
+      <section class="step-section" id="limits">
+        <h2 class="plain-head">Limits per run</h2>
+        <div class="limit-grid">
+          <div class="limit"><strong>5 s</strong><span>Running time, then stopped (<code>timeout</code>)</span></div>
+          <div class="limit"><strong>128 MiB</strong><span>Memory, no swap (<code>oom_killed</code>)</span></div>
+          <div class="limit"><strong>0.5</strong><span>CPU core</span></div>
+          <div class="limit"><strong>64</strong><span>Processes and threads</span></div>
+          <div class="limit"><strong>64 KiB</strong><span>Output per stream</span></div>
+          <div class="limit"><strong>64 KiB</strong><span>Code per request</span></div>
+          <div class="limit"><strong>16 MiB</strong><span>Scratch space in <code>/tmp</code></span></div>
+          <div class="limit"><strong>None</strong><span>Network access</span></div>
+        </div>
+      </section>
+
+      <section class="step-section" id="good-to-know">
+        <h2 class="plain-head">Good to know</h2>
+        <ul class="facts">
+          <li><b>Nothing is kept between runs.</b> Each request gets a fresh container; files
+            written to <code>/tmp</code> disappear when it ends.</li>
+          <li><b>No internet.</b> Code cannot download packages or call other services. Only
+            the Python standard library is available.</li>
+          <li><b>Read-only system.</b> Only <code>/tmp</code> is writable, and files there cannot
+            be executed.</li>
+          <li><b>Unprivileged.</b> Code runs as user <code>nobody</code> with no special
+            permissions; dangerous system calls are blocked.</li>
+          <li><b>No input.</b> Programs cannot read from the keyboard (stdin is empty), so
+            pass data inside the code itself.</li>
+        </ul>
+      </section>
+
+      <!-- ============================================================ reference -->
+      <section class="step-section" id="reference">
+        <h2 class="plain-head">Interactive reference</h2>
+        <p class="section-lead">Every endpoint, request and response, generated from the live
+          OpenAPI schema.</p>
+        <div id="swagger-ui" class="swagger-shell"></div>
+      </section>
+    </main>
+  </div>
+
+  <footer class="footer">
+    <div class="container">
+      <span>py-sandbox-runner · every run in a fresh container, removed afterwards</span>
+      <nav aria-label="Footer">
+        <a href="/">Playground</a>
+        <a href="/openapi.json">OpenAPI JSON</a>
+        <a href="/healthz">Health</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

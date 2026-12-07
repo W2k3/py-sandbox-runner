@@ -21,7 +21,7 @@ import anyio.to_thread
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import Request
@@ -279,16 +279,16 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
     ) -> Response:
         response = await call_next(request)
         path = request.url.path
-        if path == "/docs":
+        if path in ("/docs", "/static/docs.html"):
             response.headers.update(api_docs.DOCS_SECURITY_HEADERS)
         elif path == "/" or path.startswith("/static/"):
             response.headers.update(_PAGE_SECURITY_HEADERS)
         return response
 
     @app.get("/docs", include_in_schema=False)
-    async def docs() -> HTMLResponse:
-        """Themed API reference around Swagger UI."""
-        return HTMLResponse(api_docs.docs_page())
+    async def docs() -> FileResponse:
+        """Step-by-step guide plus the themed Swagger UI reference."""
+        return FileResponse(_STATIC_DIR / "docs.html")
 
     @app.get("/", include_in_schema=False)
     async def playground() -> FileResponse:

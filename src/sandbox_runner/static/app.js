@@ -6,7 +6,7 @@ const PRESETS = [
   {
     id: "hello", label: "Hello world", language: "python",
     code: 'print("Hello from the sandbox!")\nprint(sum(range(10)))',
-    attack: "A normal program: no control needs to step in.", control: "—",
+    attack: "A normal program: no control needs to step in.", control: null,
   },
   {
     id: "fork", label: "Fork bomb", language: "bash",
@@ -78,17 +78,17 @@ const PRESETS = [
 ];
 
 const REASON_CONTROL = {
-  completed: "—",
+  completed: "No limit reached",
   timeout: "5 s deadline",
   oom_killed: "128 MiB memory limit",
-  error: "(infrastructure error)",
+  error: "Infrastructure error",
 };
 
 const $ = (id) => document.getElementById(id);
 let activePreset = null;
 
 function formatBytes(n) {
-  if (n === null || n === undefined) return "n/a";
+  if (n === null || n === undefined) return "Not measured";
   return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MiB` : `${(n / 1024).toFixed(0)} KiB`;
 }
 
@@ -116,7 +116,7 @@ function loadPreset(preset) {
   $("language").value = preset.language;
   syncFilename();
   $("code").value = preset.code;
-  $("explain").textContent = preset.control === "—"
+  $("explain").textContent = preset.control === null
     ? preset.attack : `${preset.attack} Blocked by: ${preset.control}.`;
   document.querySelectorAll(".presets button").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.id === preset.id)));
@@ -130,7 +130,7 @@ function setBadge(reason) {
 
 function showResult(result) {
   setBadge(result.termination_reason);
-  $("exit").textContent = result.exit_code ?? "none";
+  $("exit").textContent = result.exit_code ?? "None (killed)";
   $("duration").textContent = `${result.duration_ms} ms`;
   $("memory").textContent = formatBytes(result.memory_peak_bytes);
   $("stdout").textContent = result.stdout;
@@ -208,7 +208,7 @@ async function run() {
     if (response.status === 200 || response.status === 503) {
       showResult(body);
       $("status").textContent = `Run ${body.run_id.slice(0, 8)} finished (HTTP ${response.status}).`;
-      const stoppedBy = preset && preset.control !== "—"
+      const stoppedBy = preset && preset.control !== null
         ? preset.control : REASON_CONTROL[body.termination_reason];
       addLogRow(preset ? preset.label : "Custom code", body, stoppedBy);
     } else if (response.status === 401) {

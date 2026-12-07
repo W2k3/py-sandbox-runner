@@ -9,6 +9,7 @@ from unittest import mock
 import pytest
 from fastapi.testclient import TestClient
 
+from sandbox_runner import api_docs
 from sandbox_runner.access import ApiKeys
 from sandbox_runner.api import create_app
 from sandbox_runner.config import Settings
@@ -180,11 +181,32 @@ def test_docs_page_is_themed_and_pins_swagger_with_integrity(client: TestClient)
     assert "/static/theme.css" in html and "/static/docs.css" in html
     assert "swagger-ui-dist@5.36.0/swagger-ui-bundle.js" in html  # exact version
     assert html.count('integrity="sha384-') == 2  # a tampered CDN file is refused
+    for value in (
+        api_docs.SWAGGER_CSS,
+        api_docs.SWAGGER_CSS_SRI,
+        api_docs.SWAGGER_JS,
+        api_docs.SWAGGER_JS_SRI,
+    ):
+        assert value in html  # the page and the pinned constants stay in step
     assert 'crossorigin="anonymous"' in html
     assert "<script>" not in html  # no inline script: init lives in /static/docs.js
     csp = page.headers["content-security-policy"]
     assert "script-src 'self' https://cdn.jsdelivr.net" in csp
     assert "frame-ancestors 'none'" in csp
+
+
+def test_docs_page_walks_through_every_step(client: TestClient) -> None:
+    html = client.get("/docs").text
+    for step in range(1, 9):
+        assert f'id="step-{step}"' in html
+    assert 'id="swagger-ui"' in html  # the interactive reference follows the guide
+    for reason in ("completed", "timeout", "oom_killed", "error"):
+        assert f'class="badge {reason}"' in html
+
+
+def test_docs_file_gets_the_docs_policy_on_its_static_path(client: TestClient) -> None:
+    csp = client.get("/static/docs.html").headers["content-security-policy"]
+    assert "https://cdn.jsdelivr.net" in csp  # Swagger loads there too
 
 
 def test_redoc_is_disabled(client: TestClient) -> None:

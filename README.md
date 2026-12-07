@@ -89,7 +89,7 @@ Events: `stdout` / `stderr` events (`{"text": ...}`) as output arrives, then one
 event ([ADR 0013](docs/decisions/0013-streaming-output.md)).
 
 Other endpoints: `GET /healthz` (liveness), `GET /readyz` (Docker reachable and image
-present), `GET /metrics` (Prometheus; [ADR 0012](docs/decisions/0012-prometheus-metrics.md)), `GET /` (playground), `GET /docs` (themed API reference with try-it-out and an Authorize button), `GET /openapi.json`.
+present), `GET /metrics` (Prometheus; [ADR 0012](docs/decisions/0012-prometheus-metrics.md)), `GET /` (playground), `GET /docs` (step-by-step guide with curl/Python/JavaScript examples, then the themed API reference with try-it-out and an Authorize button), `GET /openapi.json`.
 
 Configuration (environment variables): `SANDBOX_IMAGE`, `SANDBOX_RUNTIME` (unset = runc;
 `runsc` = gVisor, ADR 0014), `POOL_SIZE` (0 = off; warm single-use containers per
@@ -155,7 +155,7 @@ knows nothing about HTTP; the API never imports the Docker SDK.
 | `telemetry.py` | memory-peak probe, output capping, UTF-8-safe decoding, timing |
 | `api.py` | FastAPI app factory, concurrency cap, health checks, audit log |
 | `logging_config.py` | JSON logs to stdout |
-| `api_docs.py` | OpenAPI description, documented errors and the `/docs` page |
+| `api_docs.py` | OpenAPI description, documented errors and the `/docs` security policy (page: `static/docs.html`) |
 | `static/` | the playground and API-reference theme (plain HTML/CSS/JS, strict CSP; Inter and Poppins fonts self-hosted under SIL OFL) |
 
 Design decisions are recorded in [`docs/decisions/`](docs/decisions/).
