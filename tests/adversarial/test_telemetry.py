@@ -58,7 +58,10 @@ def test_output_at_exact_cap_is_not_truncated(executor: Executor) -> None:
 
 
 def test_large_stderr_is_truncated_independently(executor: Executor) -> None:
-    result = run_python(executor, "import sys; sys.stderr.write('e' * 200_000); print('ok')")
+    # 20 writes of 10 KB, not one of 200 KB: gVisor short-writes a single pipe write
+    # to 64 KiB and Python drops the rest (ADR 0014), which would test gVisor, not us.
+    code = "import sys\nfor _ in range(20):\n    sys.stderr.write('e' * 10_000)\nprint('ok')"
+    result = run_python(executor, code)
     assert (result.stderr_truncated, result.stdout_truncated) == (True, False)
     assert result.stdout == "ok\n"
 

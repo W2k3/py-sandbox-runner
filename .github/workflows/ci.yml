@@ -60,10 +60,9 @@ jobs:
 
   adversarial-gvisor:
     # Same hostile suite with gVisor (runsc) as the OCI runtime: SANDBOX_RUNTIME=runsc.
-    # Non-blocking while gVisor differences are catalogued (ADR 0014).
+    # Blocking: every gVisor difference is catalogued in ADR 0014.
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    continue-on-error: true
     env:
       SANDBOX_RUNTIME: runsc
     steps:
@@ -94,47 +93,6 @@ jobs:
       - name: Report failing tests as annotations
         if: failure()
         run: python3 .github/scripts/junit_annotations.py adversarial.xml gvisor
-      - name: gVisor pids diagnostics (public notices, ADR 0014)
-        if: always()
-        run: |
-          set +e
-          probe='import os, sys, time
-          n = 0
-          try:
-              for _ in range(200):
-                  if os.fork() == 0:
-                      time.sleep(2); os._exit(0)
-                  n += 1
-          except OSError as e:
-              print("fork refused after", n, "errno", e.errno); sys.exit(0)
-          print("forked all", n)'
-          for limit in 64 256 1024; do
-            out=$(docker run --rm --runtime=runsc --network none --user 65534:65534 \
-              --pids-limit "$limit" sandbox-runner/python:0.1.0 python -c "$probe" 2>&1)
-            rc=$?
-            echo "::notice title=gvisor pids-limit $limit::exit=$rc $(echo "$out" | tail -3 | tr '\n' ' ')"
-          done
-          # Open item: 200 KB to stderr reaches the log whole under runc, 65536 bytes
-          # under runsc. Short pipe write dropped by unbuffered Python, or log copier?
-          probe_stderr() {  # $1 runtime, $2 label, rest: command
-            rt=$1; label=$2; shift 2
-            id=$(docker run -d --runtime=$rt --network none --user 65534:65534 \
-              sandbox-runner/python:0.1.0 "$@")
-            docker wait "$id" >/dev/null
-            err=$(docker logs "$id" 2>&1 >/dev/null | wc -c)
-            report="$report$rt $label: $err of 200000%0A"
-            docker rm -f "$id" >/dev/null
-          }
-          report=
-          w="import sys; n = sys.stderr.write('e' * 200000)"
-          for rt in runc runsc; do
-            probe_stderr $rt "python -u" python -u -c "$w"
-            probe_stderr $rt "python buffered" python -c "$w"
-            probe_stderr $rt "os.write return" python -c \
-              "import os; print(os.write(2, b'e' * 200000), file=open('/dev/stdout', 'w'))"
-            probe_stderr $rt "head (retries)" sh -c "head -c 200000 /dev/zero >&2"
-          done
-          echo "::notice title=stderr bytes per writer::$report"   # one notice (cap is 10)
       - name: No containers left behind
         if: always()
         run: test -z "$(docker ps -aq --filter label=app=sandbox-runner)"

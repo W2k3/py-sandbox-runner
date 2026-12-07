@@ -22,7 +22,7 @@ future work.
 - runsc is installed with `--oci-seccomp`, so our seccomp profile is also enforced
   inside gVisor (it is ignored otherwise).
 - CI job `adversarial-gvisor` runs the whole hostile suite with
-  `SANDBOX_RUNTIME=runsc`. It is **non-blocking** while differences are catalogued
+  `SANDBOX_RUNTIME=runsc`. It was **non-blocking** while differences were catalogued
   (expected candidates: cgroup `memory.peak` visibility, errno for denied calls,
   start-up latency). Each confirmed difference gets a test adjustment or a note
   here; then the job becomes blocking.
@@ -63,7 +63,14 @@ Second run (2026-12-07), with every failure listed (the first run had hit GitHub
   `memory_peak_bytes` is `None` under gVisor (OOM is still detected via Docker's
   flag). gVisor's in-sandbox CPU clock does not show host throttling. Those tests
   skip under gVisor with the reason stated.
-- **Open**: 200 KB written to stderr came back shorter than the 64 KiB cap
-  (`stderr_truncated=false`) under gVisor: possible output loss. The test stays
-  strict so the job keeps reporting it; the job remains non-blocking until it is
-  explained.
+- **Large single writes, explained** (third run, 2026-12-07): 200,000 bytes written
+  with one call reached Docker's log whole under runc, but only 65,536 bytes under
+  gVisor, for `python -u`, buffered Python and a raw `os.write` alike, while `head`
+  (which retries short writes) delivered all 200,000. gVisor returns a short write
+  of 64 KiB for one large pipe write, and Python ignores the remainder. Because the
+  output cap is also 64 KiB, the visible output is the same as under runc; only
+  `*_truncated` may read `false` when a single write over 64 KiB was cut. Accepted
+  and documented; the truncation test now writes in 10 KB pieces.
+
+All differences are now explained, so the `adversarial-gvisor` job is blocking
+and the diagnostic CI steps were removed (their results are recorded above).
