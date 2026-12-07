@@ -15,18 +15,19 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Annotated, Any, NoReturn
 
 import anyio.to_thread
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import Request
 from starlette.responses import Response
 
-from sandbox_runner import __version__
+from sandbox_runner import __version__, api_docs
 from sandbox_runner.access import ClientLimiter
 from sandbox_runner.config import Settings
 from sandbox_runner.executor import Executor, OutputCallback, SandboxUnavailableError
@@ -87,6 +88,10 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
         title="py-sandbox-runner",
         version=__version__,
         summary="Run untrusted Python/Bash code in hardened, single-use containers.",
+        description=api_docs.DESCRIPTION,
+        openapi_tags=api_docs.TAGS,
+        docs_url=None,  # replaced by the themed page below
+        redoc_url=None,
         lifespan=lifespan,
         # Rejects larger bodies with 413 while they stream in, before JSON parsing,
         # whether or not the client sent a Content-Length.
@@ -101,13 +106,25 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
         burst=settings.rate_limit_burst,
     )
 
-    def authenticate(http_request: Request) -> str:
+    # HTTPBearer documents the scheme in OpenAPI (Swagger's Authorize button);
+    # auto_error=False so a missing key is our own 401, and only when keys are set.
+    bearer = HTTPBearer(
+        auto_error=False,
+        scheme_name="bearer",
+        description="API key from `API_KEYS`, sent as `Authorization: Bearer <key>`.",
+    )
+
+    def authenticate(
+        http_request: Request,
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    ) -> str:
         """Return the caller's client id; 401 if keys are configured and none match."""
         if not settings.api_keys.enabled:
             return f"ip:{_client_ip(http_request)}"
-        scheme, _, presented = http_request.headers.get("authorization", "").partition(" ")
         client = (
-            settings.api_keys.client_for(presented.strip()) if scheme.lower() == "bearer" else None
+            settings.api_keys.client_for(credentials.credentials.strip())
+            if credentials is not None
+            else None
         )
         if client is None:
             metrics.auth_failures.inc()
@@ -160,11 +177,19 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
     @app.post(
         "/v1/execute",
         response_model=ExecuteResult,
+        tags=["Execution"],
+        summary="Run code and wait for the result",
         responses={
-            401: {"description": "Missing or invalid API key (when API_KEYS is set)"},
-            413: {"description": "Request body too large"},
-            429: {"description": "Client limit or all slots busy; retry after Retry-After"},
-            503: {"model": ExecuteResult, "description": "Sandbox infrastructure failure"},
+            200: {"description": "The run finished: completed, timed out or OOM-killed."},
+            401: api_docs.UNAUTHORIZED,
+            413: api_docs.TOO_LARGE,
+            422: api_docs.VALIDATION,
+            429: api_docs.BUSY,
+            503: {
+                "model": ExecuteResult,
+                "description": "Sandbox infrastructure failure (`termination_reason: error`); "
+                "your code may not have run.",
+            },
         },
     )
     async def execute(
@@ -184,16 +209,26 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
 
     @app.post(
         "/v1/execute/stream",
+        tags=["Execution"],
+        summary="Run code and stream its output live (SSE)",
         responses={
             200: {
-                "content": {"text/event-stream": {}},
+                "content": {
+                    "text/event-stream": {
+                        "example": 'event: stdout\ndata: {"text": "step 0\\n"}\n\n'
+                        'event: result\ndata: {"run_id": "…", "termination_reason": '
+                        '"completed", "exit_code": 0, "...": "..."}\n\n'
+                    }
+                },
                 "description": "Server-Sent Events: `stdout`/`stderr` events with "
                 '`{"text": ...}` as output arrives, then one `result` event '
                 "(an ExecuteResult; infrastructure errors appear as "
                 '`termination_reason: "error"`).',
             },
-            401: {"description": "Missing or invalid API key (when API_KEYS is set)"},
-            429: {"description": "Client limit or all slots busy; retry after Retry-After"},
+            401: api_docs.UNAUTHORIZED,
+            413: api_docs.TOO_LARGE,
+            422: api_docs.VALIDATION,
+            429: api_docs.BUSY,
         },
     )
     async def execute_stream(
@@ -243,9 +278,17 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         response = await call_next(request)
-        if request.url.path == "/" or request.url.path.startswith("/static/"):
+        path = request.url.path
+        if path == "/docs":
+            response.headers.update(api_docs.DOCS_SECURITY_HEADERS)
+        elif path == "/" or path.startswith("/static/"):
             response.headers.update(_PAGE_SECURITY_HEADERS)
         return response
+
+    @app.get("/docs", include_in_schema=False)
+    async def docs() -> HTMLResponse:
+        """Themed API reference around Swagger UI."""
+        return HTMLResponse(api_docs.docs_page())
 
     @app.get("/", include_in_schema=False)
     async def playground() -> FileResponse:
@@ -257,12 +300,24 @@ def create_app(settings: Settings, executor: Executor) -> FastAPI:
         """Prometheus scrape endpoint (no client identities, no secrets)."""
         return Response(content=metrics.render(), media_type=CONTENT_TYPE)
 
-    @app.get("/healthz")
+    @app.get("/healthz", tags=["Operations"], summary="Liveness probe")
     async def healthz() -> dict[str, str]:
         """Liveness: the process is up and serving."""
         return {"status": "ok"}
 
-    @app.get("/readyz", responses={503: {"description": "Docker or the image is unavailable"}})
+    @app.get(
+        "/readyz",
+        tags=["Operations"],
+        summary="Readiness probe",
+        responses={
+            503: {
+                "description": "Docker or the sandbox image is unavailable",
+                "content": {
+                    "application/json": {"example": {"detail": "Docker daemon not reachable: ..."}}
+                },
+            }
+        },
+    )
     async def readyz() -> dict[str, str]:
         """Readiness: Docker reachable and sandbox image present."""
         try:

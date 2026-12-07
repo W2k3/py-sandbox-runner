@@ -33,10 +33,23 @@ class TerminationReason(StrEnum):
 class ExecuteRequest(BaseModel):
     """A request to run one snippet of code."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        frozen=True,
+        json_schema_extra={
+            "examples": [
+                {"language": "python", "code": "print(sum(range(10)))"},
+                {"language": "bash", "code": "echo hello from $(uname -s)"},
+            ]
+        },
+    )
 
-    language: Language
-    code: str = Field(min_length=1, description="Source code, at most 64 KiB of UTF-8.")
+    language: Language = Field(description="Interpreter: `python` (3.12, isolated mode) or `bash`.")
+    code: str = Field(
+        min_length=1,
+        description="Source code, 1 byte to 64 KiB of UTF-8, no NUL bytes. "
+        "Passed as one argv string, never through a shell on the host.",
+    )
 
     @field_validator("code")
     @classmethod
@@ -55,14 +68,39 @@ class ExecuteRequest(BaseModel):
 class ExecuteResult(BaseModel):
     """Structured telemetry for one sandbox run."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(
+        frozen=True,
+        json_schema_extra={
+            "examples": [
+                {
+                    "run_id": "4f2c9b1e0a7d4c3b9e8f6a5d2c1b0a99",
+                    "stdout": "45\n",
+                    "stderr": "",
+                    "exit_code": 0,
+                    "duration_ms": 41,
+                    "memory_peak_bytes": 4718592,
+                    "termination_reason": "completed",
+                    "stdout_truncated": False,
+                    "stderr_truncated": False,
+                }
+            ]
+        },
+    )
 
-    run_id: str
-    stdout: str
-    stderr: str
-    exit_code: int | None = Field(description="None if the process never exited normally.")
-    duration_ms: int
-    memory_peak_bytes: int | None = Field(description="None if it could not be measured.")
-    termination_reason: TerminationReason
-    stdout_truncated: bool = False
-    stderr_truncated: bool = False
+    run_id: str = Field(description="Unique id of this run; also in the audit log.")
+    stdout: str = Field(description="Standard output, capped at 64 KiB (head kept).")
+    stderr: str = Field(description="Standard error, capped at 64 KiB (head kept).")
+    exit_code: int | None = Field(
+        description="Process exit status; `null` if the process never exited on its own "
+        "(killed at the deadline)."
+    )
+    duration_ms: int = Field(description="Wall time from code start to exit or kill.")
+    memory_peak_bytes: int | None = Field(
+        description="Peak memory of the container's cgroup; `null` if it could not be "
+        "measured (killed at the deadline, or under gVisor)."
+    )
+    termination_reason: TerminationReason = Field(
+        description="`completed`, `timeout`, `oom_killed` or `error` (infrastructure)."
+    )
+    stdout_truncated: bool = Field(default=False, description="Whether stdout hit the cap.")
+    stderr_truncated: bool = Field(default=False, description="Whether stderr hit the cap.")

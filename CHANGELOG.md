@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the code on stdin; `execute()` p50 83 → 45 ms; code no longer in `docker inspect`
   (ADR 0015).
 - CI publishes failing adversarial tests as annotations (readable without login).
+- Redesigned playground: dark theme with Inter and Poppins (self-hosted, SIL OFL),
+  attack preset grid, editor window, live sandbox-status pill, isolation-controls
+  section; same strict CSP and text-only output rendering.
+- New API reference at `/docs`: header and quick start, plus a themed Swagger UI
+  pinned to 5.36.0 with Subresource Integrity and its own CSP. The OpenAPI schema
+  now documents bearer auth (Authorize button), every error code with examples,
+  the `Retry-After` header, and example requests and results. ReDoc is disabled.
 
 ### Fixed
 - An OOM kill could be reported as `completed` when Docker's `OOMKilled` event

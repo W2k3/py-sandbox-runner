@@ -3,59 +3,155 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>py-sandbox-runner playground</title>
-  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <title>Playground · py-sandbox-runner</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/poppins-latin-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/theme.css">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
 </head>
 <body>
-  <header>
-    <h1>py-sandbox-runner <span class="sub">playground</span></h1>
-    <p>Run untrusted Python or Bash in a hardened, single-use container. Try an attack preset and see which control stops it.</p>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <img class="brand-mark" src="/static/logo.svg" alt="" width="32" height="32">
+        <span>Sandbox Runner</span>
+      </a>
+      <nav class="nav-links" aria-label="Main">
+        <a href="/" aria-current="page">Playground</a>
+        <a href="/docs">API Reference</a>
+        <a href="/metrics">Metrics</a>
+      </nav>
+      <div class="nav-right">
+        <span class="pill" id="ready" role="status"><span class="dot"></span><span id="ready-text">Checking…</span></span>
+        <a class="btn btn-ghost nav-cta" href="/docs">Docs</a>
+      </div>
+    </div>
   </header>
 
-  <main>
-    <section class="panel editor" aria-labelledby="editor-title">
-      <h2 id="editor-title">Code</h2>
+  <section class="hero container">
+    <span class="eyebrow"><b>v2</b> Hardened, single-use containers</span>
+    <h1>Run untrusted code.<br><span class="gradient-text">Watch every attack get stopped.</span></h1>
+    <p class="lead">Execute Python or Bash in a throwaway container with no network, a read-only
+      filesystem and strict resource limits. Pick an attack below and see which control blocks it.</p>
+    <ul class="stats" aria-label="Limits per run">
+      <li><strong>5 s</strong><span>deadline</span></li>
+      <li><strong>128 MiB</strong><span>memory, no swap</span></li>
+      <li><strong>0.5</strong><span>vCPU</span></li>
+      <li><strong>64</strong><span>processes</span></li>
+      <li><strong>0</strong><span>network interfaces</span></li>
+    </ul>
+  </section>
+
+  <main class="container workspace">
+    <section class="card editor" aria-labelledby="editor-title">
+      <div class="card-head">
+        <div>
+          <h2 id="editor-title">Try an attack</h2>
+          <p class="hint">Presets show real escape attempts. Or write your own code.</p>
+        </div>
+      </div>
+
       <div class="presets" id="presets" role="group" aria-label="Attack presets"></div>
       <p class="explain" id="explain">Pick a preset, or write your own code.</p>
-      <div class="row">
-        <label for="language">Language</label>
-        <select id="language">
-          <option value="python">Python</option>
-          <option value="bash">Bash</option>
-        </select>
-        <input id="apikey" type="password" placeholder="API key (if required)" autocomplete="off" aria-label="API key">
-        <label class="check"><input id="stream" type="checkbox" checked> Stream</label>
-        <button id="run" type="button" class="primary">Run ▶</button>
+
+      <div class="window">
+        <div class="window-bar">
+          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="file-tab" id="filename">main.py</span>
+          <label class="select">
+            <span class="visually-hidden">Language</span>
+            <select id="language" aria-label="Language">
+              <option value="python">Python 3.12</option>
+              <option value="bash">Bash</option>
+            </select>
+          </label>
+        </div>
+        <textarea id="code" spellcheck="false" aria-label="Code to run"></textarea>
       </div>
-      <textarea id="code" spellcheck="false" aria-label="Code to run"></textarea>
+
+      <div class="toolbar">
+        <div class="field">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 7.5a3.5 3.5 0 1 1-3.2 4.9L4 20.7V17h2.5v-2.5H9l1.6-1.6A3.5 3.5 0 0 1 15.5 7.5Z"/></svg>
+          <input id="apikey" type="password" placeholder="API key (if required)" autocomplete="off" aria-label="API key">
+        </div>
+        <label class="switch">
+          <input id="stream" type="checkbox" checked>
+          <span class="track" aria-hidden="true"></span>
+          <span>Stream output</span>
+        </label>
+        <button id="run" type="button" class="btn btn-primary run">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5L8 5.5Z"/></svg>
+          Run code
+        </button>
+      </div>
+      <p class="kbd-hint"><kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> to run</p>
     </section>
 
-    <section class="panel results" aria-labelledby="results-title" aria-live="polite">
-      <h2 id="results-title">Result</h2>
-      <div id="status" class="status">No run yet.</div>
+    <section class="card results" aria-labelledby="results-title" aria-live="polite">
+      <div class="card-head">
+        <h2 id="results-title">Result</h2>
+        <span id="badge" class="badge">idle</span>
+      </div>
+      <div id="status" class="status">No run yet. Each run gets a brand-new container that is destroyed afterwards.</div>
+
       <dl class="metrics">
-        <div><dt>Termination</dt><dd><span id="badge" class="badge">–</span></dd></div>
         <div><dt>Exit code</dt><dd id="exit">–</dd></div>
         <div><dt>Duration</dt><dd id="duration">–</dd></div>
         <div><dt>Memory peak</dt><dd id="memory">–</dd></div>
       </dl>
-      <h3>stdout <span class="trunc" id="stdout-trunc" hidden>truncated at 64 KiB</span></h3>
-      <pre id="stdout" class="out"></pre>
-      <h3>stderr <span class="trunc" id="stderr-trunc" hidden>truncated at 64 KiB</span></h3>
-      <pre id="stderr" class="out err"></pre>
+
+      <div class="terminal">
+        <div class="term-head">stdout <span class="trunc" id="stdout-trunc" hidden>truncated at 64 KiB</span></div>
+        <pre id="stdout" class="out"></pre>
+      </div>
+      <div class="terminal">
+        <div class="term-head err-head">stderr <span class="trunc" id="stderr-trunc" hidden>truncated at 64 KiB</span></div>
+        <pre id="stderr" class="out err"></pre>
+      </div>
     </section>
   </main>
 
-  <section class="panel log" aria-labelledby="log-title">
-    <h2 id="log-title">Enforcement log <span class="sub">this session</span></h2>
-    <table>
-      <thead><tr><th>Time</th><th>Run</th><th>Result</th><th>Stopped by</th><th>Duration</th><th>Memory</th></tr></thead>
-      <tbody id="log"><tr class="empty"><td colspan="6">Runs you make appear here.</td></tr></tbody>
-    </table>
+  <section class="container section" aria-labelledby="log-title">
+    <div class="section-head">
+      <h2 id="log-title">Enforcement log</h2>
+      <span class="pill">This session only</span>
+    </div>
+    <div class="card table-card">
+      <table>
+        <thead><tr><th>Time</th><th>Run</th><th>Result</th><th>Stopped by</th><th>Duration</th><th>Memory</th></tr></thead>
+        <tbody id="log"><tr class="empty"><td colspan="6">Runs you make appear here.</td></tr></tbody>
+      </table>
+    </div>
   </section>
 
-  <footer>Limits per run: 5 s, 0.5 vCPU, 128 MiB RAM, 64 processes, no network, read-only FS, 16 MiB noexec /tmp, UID 65534, no capabilities, seccomp. <a href="/docs">API docs</a></footer>
+  <section class="container section" aria-labelledby="controls-title">
+    <div class="section-head">
+      <h2 id="controls-title">Eight layers between your code and the host</h2>
+    </div>
+    <div class="controls">
+      <article class="control"><span class="icon c1">⌁</span><h3>No network</h3><p><code>network_mode=none</code>: only loopback exists. No exfiltration, no LAN scans, no DNS.</p></article>
+      <article class="control"><span class="icon c2">▤</span><h3>Read-only filesystem</h3><p>Immutable root. A 16 MiB in-memory <code>/tmp</code> mounted <code>noexec,nosuid,nodev</code>.</p></article>
+      <article class="control"><span class="icon c3">◔</span><h3>Memory cap</h3><p>128 MiB with swap disabled. The kernel OOM-kills anything that goes over.</p></article>
+      <article class="control"><span class="icon c4">⏱</span><h3>CPU &amp; deadline</h3><p>Half a vCPU and a hard 5-second wall-clock deadline, then the container is killed.</p></article>
+      <article class="control"><span class="icon c5">⑂</span><h3>Process limit</h3><p>At most 64 processes, so fork bombs hit the ceiling instead of the host.</p></article>
+      <article class="control"><span class="icon c6">⚿</span><h3>No privileges</h3><p>UID 65534, every capability dropped, <code>no-new-privileges</code>, no setuid binaries.</p></article>
+      <article class="control"><span class="icon c7">⛨</span><h3>Seccomp allowlist</h3><p>Dangerous syscalls like <code>ptrace</code>, <code>mount</code> and <code>bpf</code> fail with EPERM.</p></article>
+      <article class="control"><span class="icon c8">≋</span><h3>Output cap</h3><p>64 KiB per stream, read as a stream so a flood never fills memory or disk.</p></article>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div class="container">
+      <span>py-sandbox-runner · every run in a fresh container, removed afterwards</span>
+      <nav aria-label="Footer">
+        <a href="/docs">API Reference</a>
+        <a href="/openapi.json">OpenAPI JSON</a>
+        <a href="/healthz">Health</a>
+        <a href="/metrics">Metrics</a>
+      </nav>
+    </div>
+  </footer>
 </body>
 </html>

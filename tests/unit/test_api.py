@@ -174,6 +174,45 @@ def test_openapi_docs_are_served(client: TestClient) -> None:
     assert "/v1/execute" in client.get("/openapi.json").json()["paths"]
 
 
+def test_docs_page_is_themed_and_pins_swagger_with_integrity(client: TestClient) -> None:
+    page = client.get("/docs")
+    html = page.text
+    assert "/static/theme.css" in html and "/static/docs.css" in html
+    assert "swagger-ui-dist@5.36.0/swagger-ui-bundle.js" in html  # exact version
+    assert html.count('integrity="sha384-') == 2  # a tampered CDN file is refused
+    assert 'crossorigin="anonymous"' in html
+    assert "<script>" not in html  # no inline script: init lives in /static/docs.js
+    csp = page.headers["content-security-policy"]
+    assert "script-src 'self' https://cdn.jsdelivr.net" in csp
+    assert "frame-ancestors 'none'" in csp
+
+
+def test_redoc_is_disabled(client: TestClient) -> None:
+    assert client.get("/redoc").status_code == 404
+
+
+def test_openapi_documents_bearer_auth_and_every_error(client: TestClient) -> None:
+    spec = client.get("/openapi.json").json()
+    assert spec["components"]["securitySchemes"]["bearer"]["scheme"] == "bearer"
+    op = spec["paths"]["/v1/execute"]["post"]
+    assert op["tags"] == ["Execution"]
+    assert {"200", "401", "413", "422", "429", "503"} <= op["responses"].keys()
+    for code in ("401", "413", "429"):
+        assert op["responses"][code]["content"]["application/json"]["example"]["detail"]
+    assert "Retry-After" in op["responses"]["429"]["headers"]
+    stream = spec["paths"]["/v1/execute/stream"]["post"]
+    assert "text/event-stream" in stream["responses"]["200"]["content"]
+    assert spec["paths"]["/healthz"]["get"]["tags"] == ["Operations"]
+    assert "Authentication" in spec["info"]["description"]
+
+
+def test_openapi_schemas_carry_examples(client: TestClient) -> None:
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+    assert schemas["ExecuteRequest"]["examples"][0]["language"] == "python"
+    assert schemas["ExecuteResult"]["examples"][0]["termination_reason"] == "completed"
+    assert schemas["ExecuteResult"]["properties"]["stdout"]["description"]
+
+
 # ------------------------------------------------------------- lifecycle
 
 
@@ -207,10 +246,23 @@ def test_playground_page_is_served_at_root(client: TestClient) -> None:
     response = client.get("/")
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
-    assert "py-sandbox-runner playground" in response.text
+    assert "Playground · py-sandbox-runner" in response.text
 
 
-@pytest.mark.parametrize("asset", ["app.js", "styles.css", "favicon.svg"])
+@pytest.mark.parametrize(
+    "asset",
+    [
+        "app.js",
+        "styles.css",
+        "theme.css",
+        "logo.svg",
+        "docs.css",
+        "docs.js",
+        "fonts/inter-latin-var.woff2",
+        "fonts/poppins-latin-600.woff2",
+        "fonts/OFL-Inter.txt",
+    ],
+)
 def test_playground_assets_are_served(client: TestClient, asset: str) -> None:
     assert client.get(f"/static/{asset}").status_code == 200
 

@@ -92,9 +92,29 @@ function formatBytes(n) {
   return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MiB` : `${(n / 1024).toFixed(0)} KiB`;
 }
 
+const FILENAMES = { python: "main.py", bash: "script.sh" };
+
+function syncFilename() {
+  $("filename").textContent = FILENAMES[$("language").value] ?? "code";
+}
+
+// Server status pill: polls /readyz (Docker reachable and sandbox image present).
+async function checkReady() {
+  const pill = $("ready");
+  try {
+    const response = await fetch("/readyz", { cache: "no-store" });
+    pill.className = response.ok ? "pill ok" : "pill down";
+    $("ready-text").textContent = response.ok ? "Sandbox ready" : "Sandbox unavailable";
+  } catch {
+    pill.className = "pill down";
+    $("ready-text").textContent = "API unreachable";
+  }
+}
+
 function loadPreset(preset) {
   activePreset = preset;
   $("language").value = preset.language;
+  syncFilename();
   $("code").value = preset.code;
   $("explain").textContent = preset.control === "—"
     ? preset.attack : `${preset.attack} Blocked by: ${preset.control}.`;
@@ -170,7 +190,8 @@ async function run() {
   const code = $("code").value;
   const preset = activePreset && activePreset.code === code ? activePreset : null;
   button.disabled = true;
-  $("status").textContent = "Running in a fresh container…";
+  setBadge("running");
+  $("status").textContent = "Starting a fresh container…";
   try {
     const headers = { "Content-Type": "application/json" };
     const key = $("apikey").value.trim();
@@ -204,6 +225,7 @@ async function run() {
     $("status").textContent = `Could not reach the API: ${err}`;
   } finally {
     button.disabled = false;
+    if ($("badge").textContent === "running") setBadge("idle");
   }
 }
 
@@ -222,6 +244,9 @@ document.addEventListener("DOMContentLoaded", () => {
   $("apikey").value = sessionStorage.getItem("apikey") || "";
   $("apikey").addEventListener("change", () => sessionStorage.setItem("apikey", $("apikey").value.trim()));
   $("run").addEventListener("click", run);
+  $("language").addEventListener("change", syncFilename);
+  checkReady();
+  setInterval(checkReady, 15000);
   $("code").addEventListener("input", () => {
     if (activePreset && $("code").value !== activePreset.code) {
       activePreset = null;
