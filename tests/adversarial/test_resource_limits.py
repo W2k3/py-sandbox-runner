@@ -4,12 +4,10 @@ Controls: pids_limit=64, mem_limit=memswap_limit=128m, nano_cpus=0.5 vCPU, deadl
 Inside the container, cgroup v2 files at /sys/fs/cgroup show the limits applied.
 """
 
-import pytest
-
 from sandbox_runner.executor import Executor
 from sandbox_runner.models import ExecuteResult, TerminationReason
 
-from .conftest import run_bash, run_python
+from .conftest import run_bash, run_python, skip_under_gvisor
 
 MEMORY_HOG = "data = b'x' * (400 * 1024 * 1024)\nprint('allocated', len(data))"
 
@@ -18,16 +16,11 @@ def _read(path: str) -> str:
     return f"print(open({path!r}).read().strip())"
 
 
-def _skip_cgroup_file_under_gvisor(gvisor: bool) -> None:
-    if gvisor:
-        pytest.skip("gVisor hides host cgroup limit files; enforcement tested by behaviour")
-
-
 # ----------------------------------------------------------------- processes
 
 
 def test_process_limit_is_64_in_cgroup(executor: Executor, gvisor: bool) -> None:
-    _skip_cgroup_file_under_gvisor(gvisor)
+    skip_under_gvisor(gvisor)
     assert run_python(executor, _read("/sys/fs/cgroup/pids.max")).stdout.strip() == "64"
 
 
@@ -82,12 +75,13 @@ def _assert_contained_under_gvisor(executor: Executor, result: ExecuteResult) ->
 
 
 def test_memory_limit_is_128_mib_in_cgroup(executor: Executor, gvisor: bool) -> None:
-    _skip_cgroup_file_under_gvisor(gvisor)
+    skip_under_gvisor(gvisor)
     out = run_python(executor, _read("/sys/fs/cgroup/memory.max")).stdout.strip()
     assert out == str(128 * 1024 * 1024)
 
 
-def test_swap_is_disabled(executor: Executor) -> None:
+def test_swap_is_disabled(executor: Executor, gvisor: bool) -> None:
+    skip_under_gvisor(gvisor)
     assert run_python(executor, _read("/sys/fs/cgroup/memory.swap.max")).stdout.strip() == "0"
 
 
@@ -104,11 +98,13 @@ def test_container_removed_after_oom(executor: Executor) -> None:
 # ----------------------------------------------------------------- CPU
 
 
-def test_cpu_quota_is_half_a_cpu_in_cgroup(executor: Executor) -> None:
+def test_cpu_quota_is_half_a_cpu_in_cgroup(executor: Executor, gvisor: bool) -> None:
+    skip_under_gvisor(gvisor)
     assert run_python(executor, _read("/sys/fs/cgroup/cpu.max")).stdout.strip() == "50000 100000"
 
 
-def test_cpu_quota_respected_by_busy_loop(executor: Executor) -> None:
+def test_cpu_quota_respected_by_busy_loop(executor: Executor, gvisor: bool) -> None:
+    skip_under_gvisor(gvisor, "gVisor's in-sandbox CPU clock does not show host throttling")
     code = (
         "import time\n"
         "end = time.monotonic() + 1.0\n"

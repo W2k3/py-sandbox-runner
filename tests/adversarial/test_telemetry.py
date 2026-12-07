@@ -3,25 +3,28 @@
 from sandbox_runner.executor import Executor
 from sandbox_runner.models import TerminationReason
 
-from .conftest import FAST_TIMEOUT, run_bash, run_python
+from .conftest import FAST_TIMEOUT, run_bash, run_python, skip_under_gvisor
 
 MIB = 1024 * 1024
 
 
-def test_memory_peak_reflects_allocation(executor: Executor) -> None:
+def test_memory_peak_reflects_allocation(executor: Executor, gvisor: bool) -> None:
+    skip_under_gvisor(gvisor)  # memory.peak unreadable: peak is None under gVisor
     result = run_python(executor, "data = b'x' * (50 * 1024 * 1024)")
     assert result.memory_peak_bytes is not None
     assert 50 * MIB <= result.memory_peak_bytes <= 128 * MIB
 
 
-def test_memory_peak_reported_for_trivial_run(executor: Executor) -> None:
+def test_memory_peak_reported_for_trivial_run(executor: Executor, gvisor: bool) -> None:
+    skip_under_gvisor(gvisor)
     peak = run_python(executor, "pass").memory_peak_bytes
     assert peak is not None and 0 < peak < 50 * MIB
 
 
-def test_memory_peak_near_limit_after_oom(executor: Executor) -> None:
+def test_memory_peak_near_limit_after_oom(executor: Executor, gvisor: bool) -> None:
     result = run_python(executor, "data = b'x' * (400 * 1024 * 1024)")
-    assert result.termination_reason is TerminationReason.OOM_KILLED
+    assert result.termination_reason is TerminationReason.OOM_KILLED  # both runtimes
+    skip_under_gvisor(gvisor)
     assert result.memory_peak_bytes is not None and result.memory_peak_bytes > 100 * MIB
 
 

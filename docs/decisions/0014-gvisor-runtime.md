@@ -50,9 +50,20 @@ test. The 10 differences, none an isolation failure:
 | `/tmp` options | `noexec,nosuid,nodev` | `nodev` not listed (no host devices) | `noexec,nosuid` required under gVisor |
 | fork bomb / 100 forks | fork fails with EAGAIN, parent continues | run ends with no output, exit 2 | containment asserted (ends by deadline, cleaned up, host healthy) |
 
-The fork-bomb difference is not yet explained. Hypothesis: Docker's `pids_limit`
-also counts gVisor's own host threads, so the limit starves gVisor itself rather
-than refusing one fork inside the sandbox. A CI step publishes fork counts under
-`--pids-limit` 64 / 256 / 1024 as public notices; the outcome decides whether
-gVisor deployments need a different `pids_limit`. The job stays non-blocking until
-then.
+Second run (2026-12-07), with every failure listed (the first run had hit GitHub's
+10-annotations-per-step cap):
+
+- **pids, confirmed**: 200 forks under `--pids-limit` 64 and 256 end the sandbox
+  (exit 2, no output); with 1024 all 200 succeed. Docker's limit also counts
+  gVisor's own host threads, so hitting it kills the whole sandbox instead of
+  refusing one fork. This fails closed (contained, cleaned up) and is accepted: a
+  workload that forks heavily loses its output under gVisor. A higher limit would
+  let fork bombs run inside gVisor, bounded only by memory; not worth it.
+- **cgroup files** `cpu.max`, `memory.swap.max`, `memory.peak` are also hidden, so
+  `memory_peak_bytes` is `None` under gVisor (OOM is still detected via Docker's
+  flag). gVisor's in-sandbox CPU clock does not show host throttling. Those tests
+  skip under gVisor with the reason stated.
+- **Open**: 200 KB written to stderr came back shorter than the 64 KiB cap
+  (`stderr_truncated=false`) under gVisor: possible output loss. The test stays
+  strict so the job keeps reporting it; the job remains non-blocking until it is
+  explained.

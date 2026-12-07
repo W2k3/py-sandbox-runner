@@ -78,6 +78,14 @@ def no_leaked_containers(request: pytest.FixtureRequest) -> Iterator[None]:
     assert not leaked, f"leaked containers: {[c.name for c in leaked]}"
 
 
+CGROUP_HIDDEN = "gVisor hides host cgroup files (ADR 0014); limits are enforced on the host"
+
+
+def skip_under_gvisor(gvisor: bool, reason: str = CGROUP_HIDDEN) -> None:
+    if gvisor:
+        pytest.skip(reason)
+
+
 def run_python(executor: Executor, code: str, **kwargs: object) -> ExecuteResult:
     return executor.execute(ExecuteRequest(language=Language.PYTHON, code=code), **kwargs)  # type: ignore[arg-type]
 

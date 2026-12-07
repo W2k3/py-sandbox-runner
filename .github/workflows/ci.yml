@@ -114,6 +114,15 @@ jobs:
             rc=$?
             echo "::notice title=gvisor pids-limit $limit::exit=$rc $(echo "$out" | tail -3 | tr '\n' ' ')"
           done
+          # Open item: does all of a 200 KB stderr write reach Docker's log under gVisor?
+          for rt in runc runsc; do
+            id=$(docker run -d --runtime=$rt --network none --user 65534:65534 \
+              sandbox-runner/python:0.1.0 python -u -c "import sys; sys.stderr.write('e' * 200000); print('ok')")
+            docker wait "$id" >/dev/null
+            err=$(docker logs "$id" 2>&1 >/dev/null | wc -c)
+            echo "::notice title=stderr bytes in docker log ($rt)::$err of 200000"
+            docker rm -f "$id" >/dev/null
+          done
       - name: No containers left behind
         if: always()
         run: test -z "$(docker ps -aq --filter label=app=sandbox-runner)"

@@ -31,11 +31,11 @@ def test_output_arrives_while_the_code_is_still_running(executor: Executor) -> N
     assert text(events, "stdout") == "first\nsecond\n" == result.stdout
 
 
-def test_streamed_stderr_matches_result_and_hides_marker(executor: Executor) -> None:
+def test_streamed_stderr_matches_result_and_hides_marker(executor: Executor, gvisor: bool) -> None:
     events, result, _ = stream(executor, Language.BASH, "echo warn >&2; echo out")
     assert text(events, "stderr") == "warn\n" == result.stderr
     assert "__SANDBOX" not in text(events, "stderr")
-    assert result.memory_peak_bytes is not None
+    assert result.memory_peak_bytes is not None or gvisor  # no memory.peak under gVisor
 
 
 def test_streaming_a_timeout_still_delivers_output(executor: Executor) -> None:
