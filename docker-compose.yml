@@ -7,7 +7,7 @@
 services:
   api:
     build: .
-    image: sandbox-runner/api:0.1.0
+    image: sandbox-runner/api:0.2.0
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

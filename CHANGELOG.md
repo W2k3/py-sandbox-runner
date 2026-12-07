@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
+Second release (v2): access control, observability, live output, stronger
+isolation and lower latency. Defaults are unchanged (no auth unless `API_KEYS`,
+pool off, runc), so v0.1.0 clients keep working; only `/redoc` was removed.
+
 ### Added
 - API-key authentication (`API_KEYS`, `Authorization: Bearer`), 401 before
   validation; keys stored as SHA-256 digests, constant-time comparison.
@@ -34,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pinned to 5.36.0 with Subresource Integrity and its own CSP. The OpenAPI schema
   now documents bearer auth (Authorize button), every error code with examples,
   the `Retry-After` header, and example requests and results. ReDoc is disabled.
+
+### Removed
+- ReDoc at `/redoc`; the themed `/docs` reference replaces it.
 
 ### Fixed
 - An OOM kill could be reported as `completed` when Docker's `OOMKilled` event
@@ -99,5 +108,6 @@ First release.
 - Output printed before a timeout was lost: `python -I` ignores
   `PYTHONUNBUFFERED`, so the command now passes `-u`.
 
-[Unreleased]: https://github.com/W2k3/py-sandbox-runner/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/W2k3/py-sandbox-runner/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/W2k3/py-sandbox-runner/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/W2k3/py-sandbox-runner/releases/tag/v0.1.0

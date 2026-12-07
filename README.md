@@ -267,6 +267,7 @@ uv run pytest -m docker          # adversarial suite against real Docker
 - [x] v2: streaming output (SSE)
 - [x] v2: optional gVisor runtime (`SANDBOX_RUNTIME=runsc`)
 - [x] v2: warm pool of single-use containers (`POOL_SIZE`)
+- [x] Release v0.2.0
 - [ ] Firecracker / Kata microVM isolation
 
 ## License
