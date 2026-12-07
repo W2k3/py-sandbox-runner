@@ -51,6 +51,16 @@ def settings(docker_client: docker.DockerClient) -> Settings:
 
 
 @pytest.fixture(scope="session")
+def gvisor(settings: Settings) -> bool:
+    """Whether sandboxes run under gVisor (``SANDBOX_RUNTIME=runsc``, ADR 0014).
+
+    gVisor denies the same things, sometimes with another errno, and hides some
+    kernel files; tests that depend on those details branch on this.
+    """
+    return settings.sandbox_runtime == "runsc"
+
+
+@pytest.fixture(scope="session")
 def executor(docker_client: docker.DockerClient, settings: Settings) -> Executor:
     return Executor(docker_client, settings)
 

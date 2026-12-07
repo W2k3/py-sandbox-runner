@@ -94,6 +94,26 @@ jobs:
       - name: Report failing tests as annotations
         if: failure()
         run: python3 .github/scripts/junit_annotations.py adversarial.xml gvisor
+      - name: gVisor pids diagnostics (public notices, ADR 0014)
+        if: always()
+        run: |
+          set +e
+          probe='import os, sys, time
+          n = 0
+          try:
+              for _ in range(200):
+                  if os.fork() == 0:
+                      time.sleep(2); os._exit(0)
+                  n += 1
+          except OSError as e:
+              print("fork refused after", n, "errno", e.errno); sys.exit(0)
+          print("forked all", n)'
+          for limit in 64 256 1024; do
+            out=$(docker run --rm --runtime=runsc --network none --user 65534:65534 \
+              --pids-limit "$limit" sandbox-runner/python:0.1.0 python -c "$probe" 2>&1)
+            rc=$?
+            echo "::notice title=gvisor pids-limit $limit::exit=$rc $(echo "$out" | tail -3 | tr '\n' ' ')"
+          done
       - name: No containers left behind
         if: always()
         run: test -z "$(docker ps -aq --filter label=app=sandbox-runner)"

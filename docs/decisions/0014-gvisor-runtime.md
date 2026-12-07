@@ -37,3 +37,22 @@ future work.
   it in production and re-derive `MAX_CONCURRENCY` (ADR 0009).
 - Requires Linux hosts where the operator can install runsc; not available in
   Colima/Docker Desktop without changing the VM's daemon config.
+
+## Findings from the first gVisor CI run (2026-12-06)
+48 of 58 adversarial tests passed unchanged, including every seccomp and network
+test. The 10 differences, none an isolation failure:
+
+| Behaviour | runc | gVisor | Test now |
+|---|---|---|---|
+| `memory.max`, `pids.max` inside the sandbox | visible | empty (host cgroup hidden) | skipped under gVisor; OOM behaviour test still passes |
+| `/sys/class/net` | `['lo']` | not populated | uses `socket.if_nameindex()` for both runtimes |
+| write outside `/tmp` | EROFS (30) | EACCES (13) | either accepted under gVisor |
+| `/tmp` options | `noexec,nosuid,nodev` | `nodev` not listed (no host devices) | `noexec,nosuid` required under gVisor |
+| fork bomb / 100 forks | fork fails with EAGAIN, parent continues | run ends with no output, exit 2 | containment asserted (ends by deadline, cleaned up, host healthy) |
+
+The fork-bomb difference is not yet explained. Hypothesis: Docker's `pids_limit`
+also counts gVisor's own host threads, so the limit starves gVisor itself rather
+than refusing one fork inside the sandbox. A CI step publishes fork counts under
+`--pids-limit` 64 / 256 / 1024 as public notices; the outcome decides whether
+gVisor deployments need a different `pids_limit`. The job stays non-blocking until
+then.

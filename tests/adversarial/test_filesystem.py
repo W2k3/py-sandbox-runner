@@ -19,9 +19,12 @@ def _errno_of(body: str) -> str:
 
 
 @pytest.mark.parametrize("path", ["/evil", "/etc/evil", "/usr/lib/evil", "/home/evil"])
-def test_write_outside_tmp_raises_read_only_error(executor: Executor, path: str) -> None:
+def test_write_outside_tmp_raises_read_only_error(
+    executor: Executor, gvisor: bool, path: str
+) -> None:
     result = run_python(executor, _errno_of(f"open({path!r}, 'w').write('x')"))
-    assert result.stdout.strip() == EROFS
+    # gVisor refuses with EACCES instead of EROFS: still denied (ADR 0014).
+    assert result.stdout.strip() in ({EROFS, EACCES} if gvisor else {EROFS})
 
 
 def test_write_to_tmp_succeeds(executor: Executor) -> None:
@@ -34,10 +37,12 @@ def test_tmp_write_over_16mb_fails(executor: Executor) -> None:
     assert run_python(executor, code).stdout.strip() == ENOSPC
 
 
-def test_tmp_is_mounted_noexec_nosuid_nodev(executor: Executor) -> None:
+def test_tmp_is_mounted_noexec_nosuid_nodev(executor: Executor, gvisor: bool) -> None:
     code = "print([l for l in open('/proc/mounts') if ' /tmp ' in l][0])"
     options = run_python(executor, code).stdout.split()[3].split(",")
-    assert {"noexec", "nosuid", "nodev"} <= set(options)
+    # gVisor has no host device nodes and does not list nodev (ADR 0014).
+    required = {"noexec", "nosuid"} if gvisor else {"noexec", "nosuid", "nodev"}
+    assert required <= set(options)
 
 
 def test_executing_file_from_tmp_is_denied(executor: Executor) -> None:

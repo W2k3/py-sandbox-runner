@@ -45,5 +45,6 @@ def test_connect_to_private_ip_fails(executor: Executor) -> None:
 
 
 def test_only_loopback_interface_exists(executor: Executor) -> None:
-    result = run_python(executor, "import os; print(sorted(os.listdir('/sys/class/net')))")
-    assert result.stdout.strip() == "['lo']"
+    # Ask the network stack, not sysfs: gVisor does not populate /sys/class/net.
+    code = "import socket; print(sorted(name for _, name in socket.if_nameindex()))"
+    assert run_python(executor, code).stdout.strip() == "['lo']"
