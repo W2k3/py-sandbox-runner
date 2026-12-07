@@ -122,9 +122,10 @@ jobs:
               sandbox-runner/python:0.1.0 "$@")
             docker wait "$id" >/dev/null
             err=$(docker logs "$id" 2>&1 >/dev/null | wc -c)
-            echo "::notice title=stderr bytes ($rt, $label)::$err of 200000"
+            report="$report$rt $label: $err of 200000%0A"
             docker rm -f "$id" >/dev/null
           }
+          report=
           w="import sys; n = sys.stderr.write('e' * 200000)"
           for rt in runc runsc; do
             probe_stderr $rt "python -u" python -u -c "$w"
@@ -133,6 +134,7 @@ jobs:
               "import os; print(os.write(2, b'e' * 200000), file=open('/dev/stdout', 'w'))"
             probe_stderr $rt "head (retries)" sh -c "head -c 200000 /dev/zero >&2"
           done
+          echo "::notice title=stderr bytes per writer::$report"   # one notice (cap is 10)
       - name: No containers left behind
         if: always()
         run: test -z "$(docker ps -aq --filter label=app=sandbox-runner)"
